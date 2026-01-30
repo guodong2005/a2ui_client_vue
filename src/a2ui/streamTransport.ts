@@ -1,13 +1,11 @@
-import type { A2UITransportStream, A2UIV09ServerMessage, StreamProgress } from './types';
+import type { A2UITransportStream, SimpleMessage, StreamProgress } from './types';
 import { SurfaceManager } from './surfaceManager';
-import { isUpdateComponents } from './typeGuards';
 
 interface SendStreamingOptions {
   url: string;
   method?: 'POST' | 'GET';
   headers?: Record<string, string>;
   body?: unknown;
-  surfaceId: string;
   stream: A2UITransportStream;
   signal?: AbortSignal;
 }
@@ -19,7 +17,8 @@ interface ProgressState {
 const progressBySurface = new Map<string, ProgressState>();
 
 export async function sendStreamingRequest(options: SendStreamingOptions): Promise<void> {
-  const { url, method = 'POST', headers = {}, body, surfaceId, stream, signal } = options;
+  const { url, method = 'POST', headers = {}, body, stream, signal } = options;
+  const surfaceId = SurfaceManager.defaultSurfaceId;
 
   try {
     const response = await fetch(url, {
@@ -65,8 +64,8 @@ export async function sendStreamingRequest(options: SendStreamingOptions): Promi
           continue;
         }
 
-        SurfaceManager.processV09Message(message);
-        const progress = updateProgress(surfaceId, message);
+        SurfaceManager.processSimpleMessage(message);
+        const progress = updateProgress(surfaceId);
         stream.onMessage?.(message, progress);
       }
     }
@@ -92,25 +91,23 @@ function normalizeStreamLine(line: string): string | null {
   return trimmed;
 }
 
-function safeParseMessage(line: string): A2UIV09ServerMessage | null {
+function safeParseMessage(line: string): SimpleMessage | null {
   try {
-    return JSON.parse(line) as A2UIV09ServerMessage;
+    return JSON.parse(line) as SimpleMessage;
   } catch (error) {
     console.error('[A2UI] Failed to parse JSONL line', error, line);
     return null;
   }
 }
 
-function updateProgress(surfaceId: string, message: A2UIV09ServerMessage): StreamProgress {
+function updateProgress(surfaceId: string): StreamProgress {
   let progress = progressBySurface.get(surfaceId);
   if (!progress) {
     progress = { receivedComponents: 0 };
     progressBySurface.set(surfaceId, progress);
   }
 
-  if (isUpdateComponents(message)) {
-    progress.receivedComponents += message.updateComponents.components.length;
-  }
+  progress.receivedComponents += 1;
 
   return {
     surfaceId,

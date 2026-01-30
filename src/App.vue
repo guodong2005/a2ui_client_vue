@@ -1,23 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import {
   A2UIRenderer,
   registerDefaultComponents,
   simulateStreamingFromJsonl,
   SurfaceManager
 } from './a2ui';
-import {
-  isCreateSurface,
-  isDeleteSurface,
-  isUpdateComponents,
-  isUpdateDataModel,
-  isWatchDataModel
-} from './a2ui/typeGuards';
-import type { A2UIV09Component } from './a2ui';
+import type { A2UIV09Component, A2UIValueType, SimpleMessage, SurfaceData } from './a2ui';
 
-const surfaceId = 'main';
+const surfaceId = SurfaceManager.defaultSurfaceId;
 const gapSeconds = ref(0.6);
-const panel = ref<'mock' | 'components' | 'shots' | 'debug'>('mock');
+const panel = ref<'mock' | 'components' | 'shots' | 'debug'>('debug');
 const mockFile = ref('/mock_data.jsonl');
 const streamStatus = ref<'idle' | 'streaming' | 'complete' | 'error'>('idle');
 const debugEndpoint = ref('http://localhost:8000/chat');
@@ -26,48 +19,130 @@ const onlinePrompt = ref('');
 const onlineStatus = ref<'idle' | 'streaming' | 'complete' | 'error'>('idle');
 const onlineElapsedMs = ref<number | null>(null);
 const onlineError = ref('');
+const onlineUsage = ref<OnlineUsage | null>(null);
+const onlineSessionId = ref<string>(createSessionId());
+const onlineJsonlLog = ref<string[]>([]);
 const streamToken = ref(0);
 const rendererKey = ref(0);
+const surfaceStack = ref<SurfaceData[]>([]);
+const canGoBack = computed(() => surfaceStack.value.length > 0);
+
+interface OnlineUsage {
+  completionTokens?: number;
+  promptTokens?: number;
+  totalTokens?: number;
+  cachedTokens?: number;
+  reasoningTokens?: number;
+}
+
+function createSessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `session_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const resetOnlineState = () => {
+  onlinePrompt.value = '';
+  onlineStatus.value = 'idle';
+  onlineElapsedMs.value = null;
+  onlineError.value = '';
+  onlineUsage.value = null;
+  onlineJsonlLog.value = [];
+};
+
+const resetOnlineRequestState = () => {
+  onlineStatus.value = 'streaming';
+  onlineError.value = '';
+  onlineElapsedMs.value = null;
+  onlineUsage.value = null;
+  onlineJsonlLog.value = [];
+};
+
+const cloneSurfaceData = (surface: SurfaceData): SurfaceData => {
+  if (typeof structuredClone === 'function') {
+    return structuredClone(surface);
+  }
+  return JSON.parse(JSON.stringify(surface)) as SurfaceData;
+};
+
+const pushSurfaceSnapshot = (): void => {
+  const surface = SurfaceManager.getSurface(surfaceId);
+  if (!surface) {
+    return;
+  }
+  const hasComponents = Array.isArray(surface.components) && surface.components.length > 0;
+  const hasData = surface.dataModel && Object.keys(surface.dataModel).length > 0;
+  if (!hasComponents && !hasData) {
+    return;
+  }
+  surfaceStack.value.push(cloneSurfaceData(surface));
+};
+
+const resetSurfaceForStream = (): void => {
+  SurfaceManager.resetSurface(surfaceId, {});
+  rendererKey.value += 1;
+};
+
+const restorePreviousSurface = (): void => {
+  const previous = surfaceStack.value.pop();
+  if (!previous) {
+    return;
+  }
+  SurfaceManager.replaceSurface(surfaceId, previous);
+  rendererKey.value += 1;
+};
 
 const buildDemoComponents = (): A2UIV09Component[] => {
-  const rootId = 'shot1-root';
+  const rootId = 'shot4-root';
   return [
     {
       id: rootId,
       component: 'column',
       children: [
-        'shot1-title',
-        'shot1-subtitle',
-        'shot1-card',
-        'shot1-actions'
+        'shot4-title',
+        'shot4-subtitle',
+        'shot4-actioncard',
+        'shot4-choice',
+        'shot4-primary',
+        'shot4-feedback'
       ]
     },
-    { id: 'shot1-title', component: 'title', text: '准备原材料' },
-    { id: 'shot1-subtitle', component: 'subtitle', text: '番茄炒蛋前置准备' },
+    { id: 'shot4-title', component: 'title', text: '购买页面' },
+    { id: 'shot4-subtitle', component: 'subtitle', text: '巴西波旁咖啡（咖啡豆/粉可选）' },
     {
-      id: 'shot1-card',
-      component: 'card',
-      children: ['shot1-card-title', 'shot1-list']
+      id: 'shot4-actioncard',
+      component: 'actioncard',
+      extraProperties: {
+        title: '商品信息',
+        items: [
+          { title: '商品名称', reason: '巴西波旁咖啡（咖啡豆/粉可选）' },
+          { title: '价格', reason: '128元/250g' }
+        ]
+      }
     },
-    { id: 'shot1-card-title', component: 'title', text: '检查清单' },
     {
-      id: 'shot1-list',
-      component: 'list',
-      children: ['shot1-item-1', 'shot1-item-2', 'shot1-item-3', 'shot1-item-4', 'shot1-item-5']
+      id: 'shot4-choice',
+      component: 'choicegroup',
+      extraProperties: {
+        title: '规格选项',
+        selected: '咖啡豆（中度烘焙）',
+        items: [
+          { label: '咖啡豆（中度烘焙）', value: '咖啡豆（中度烘焙）' },
+          { label: '咖啡粉（细粉）', value: '咖啡粉（细粉）' },
+          { label: '咖啡粉（中粉）', value: '咖啡粉（中粉）' },
+          { label: '咖啡粉（粗粉）', value: '咖啡粉（粗粉）' }
+        ]
+      }
     },
-    { id: 'shot1-item-1', component: 'checkbox', text: '西红柿2个（约300g）' },
-    { id: 'shot1-item-2', component: 'checkbox', text: '鸡蛋3个' },
-    { id: 'shot1-item-3', component: 'checkbox', text: '葱花5g' },
-    { id: 'shot1-item-4', component: 'checkbox', text: '盐少许' },
-    { id: 'shot1-item-5', component: 'checkbox', text: '食用油1勺' },
+    { id: 'shot4-primary', component: 'button', text: '立即购买' },
     {
-      id: 'shot1-actions',
+      id: 'shot4-feedback',
       component: 'row',
-      children: ['shot1-secondary', 'shot1-primary']
+      children: ['shot4-secondary', 'shot4-tertiary']
     },
-    { id: 'shot1-secondary', component: 'button', text: '我要购买' },
-    { id: 'shot1-primary', component: 'button', text: '下一步' },
-    { id: 'shot1-hint', component: 'text', text: '' }
+    { id: 'shot4-secondary', component: 'button', text: '想了解优惠活动' },
+    { id: 'shot4-tertiary', component: 'button', text: '想换其他咖啡' }
   ];
 };
 
@@ -85,7 +160,6 @@ const startStream = () => {
   SurfaceManager.createSurface(surfaceId, { id: surfaceId, components: [] });
   simulateStreamingFromJsonl({
     url: mockFile.value,
-    surfaceId,
     gapSeconds: gapSeconds.value,
     shouldContinue: () => panel.value === 'mock' && token === streamToken.value,
     stream: {
@@ -113,18 +187,21 @@ const startStream = () => {
   });
 };
 
-const sendOnlineRequest = async () => {
+const sendOnlinePrompt = async (prompt: string, options?: { pushStack?: boolean }): Promise<void> => {
   if (onlineStatus.value === 'streaming') {
     return;
   }
-  const prompt = onlinePrompt.value.trim();
-  if (!prompt) {
+  const trimmed = prompt.trim();
+  if (!trimmed) {
     return;
   }
 
-  onlineStatus.value = 'streaming';
-  onlineError.value = '';
-  onlineElapsedMs.value = null;
+  if (options?.pushStack !== false) {
+    pushSurfaceSnapshot();
+  }
+  resetSurfaceForStream();
+  resetOnlineRequestState();
+
   const startTime = performance.now();
   const endpoint = debugEndpoint.value.trim() || 'http://localhost:8000/chat';
 
@@ -133,12 +210,13 @@ const sendOnlineRequest = async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'text/event-stream, application/json',
         ...(debugToken.value.trim() ? { Authorization: debugToken.value.trim() } : {})
       },
       body: JSON.stringify({
-        session_id: 'debug1',
-        user_prompt: prompt,
-        stream: false
+        session_id: onlineSessionId.value,
+        user_prompt: trimmed,
+        stream: true
       })
     });
 
@@ -146,8 +224,7 @@ const sendOnlineRequest = async () => {
       throw new Error(`Online debug request failed: ${response.status}`);
     }
 
-    const text = await response.text();
-    const handledCount = handleOnlinePayload(text);
+    const handledCount = await handleStreamingResponse(response);
 
     if (handledCount === 0) {
       throw new Error('Online debug response did not contain A2UI messages.');
@@ -162,6 +239,126 @@ const sendOnlineRequest = async () => {
   } finally {
     onlineElapsedMs.value = Math.round(performance.now() - startTime);
   }
+};
+
+const sendOnlineRequest = async () => {
+  await sendOnlinePrompt(onlinePrompt.value);
+};
+
+const handleStreamingResponse = async (response: Response): Promise<number> => {
+  if (!response.body) {
+    const text = await response.text();
+    return handleOnlinePayload(text);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let handled = 0;
+  let sseActive = false;
+  let sseDataBuffer: string[] = [];
+  let jsonlBuffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) {
+      break;
+    }
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() ?? '';
+
+    for (const line of lines) {
+      const trimmedLine = line.trimEnd();
+      if (trimmedLine.startsWith('data:')) {
+        sseActive = true;
+        sseDataBuffer.push(trimmedLine.slice(5).trimStart());
+        continue;
+      }
+
+      if (sseActive) {
+        if (trimmedLine === '') {
+          const payload = sseDataBuffer.join('\n');
+          sseDataBuffer = [];
+          if (payload && payload !== '[DONE]') {
+            handled += handleSsePayload(payload, (chunk) => {
+              return processOnlineTextChunk(chunk, () => jsonlBuffer, (next) => {
+                jsonlBuffer = next;
+              });
+            });
+          }
+        }
+        continue;
+      }
+
+      if (!trimmedLine) {
+        continue;
+      }
+      recordOnlineLine(trimmedLine);
+      handled += handleOnlinePayload(trimmedLine);
+    }
+  }
+
+  if (sseActive && sseDataBuffer.length > 0) {
+    const payload = sseDataBuffer.join('\n');
+    if (payload && payload !== '[DONE]') {
+      handled += handleSsePayload(payload, (chunk) => {
+        return processOnlineTextChunk(chunk, () => jsonlBuffer, (next) => {
+          jsonlBuffer = next;
+        });
+      });
+    }
+  } else if (!sseActive && buffer.trim().length > 0) {
+    handled += processOnlineTextChunk(buffer, () => jsonlBuffer, (next) => {
+      jsonlBuffer = next;
+    });
+  }
+
+  if (jsonlBuffer.trim().length > 0) {
+    handled += handleOnlinePayload(jsonlBuffer);
+    jsonlBuffer = '';
+  }
+
+  return handled;
+};
+
+const handleSsePayload = (payload: string, onTextChunk: (chunk: string) => number): number => {
+  const parsed = tryParseJson(payload);
+  if (parsed !== null && parsed && typeof parsed === 'object') {
+    const typedPayload = parsed as Record<string, unknown>;
+    const usage = extractUsage(typedPayload);
+    if (usage) {
+      onlineUsage.value = usage;
+    }
+    const streamingText = extractStreamingContent(typedPayload);
+    if (streamingText) {
+      return onTextChunk(streamingText);
+    }
+    return handleParsedPayload(parsed);
+  }
+
+  return onTextChunk(payload);
+};
+
+const processOnlineTextChunk = (
+  chunk: string,
+  getBuffer: () => string,
+  setBuffer: (next: string) => void
+): number => {
+  let handled = 0;
+  const combined = getBuffer() + chunk;
+  const lines = combined.split(/\r?\n/);
+  setBuffer(lines.pop() ?? '');
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      continue;
+    }
+    recordOnlineLine(trimmed);
+    handled += handleOnlinePayload(trimmed);
+  }
+  return handled;
 };
 
 const handleOnlinePayload = (rawText: string): number => {
@@ -193,9 +390,13 @@ const handleParsedPayload = (payload: unknown): number => {
 
   if (payload && typeof payload === 'object') {
     const typedPayload = payload as Record<string, unknown>;
-    if (isV09Message(payload)) {
-      SurfaceManager.processV09Message(payload);
-      return 1;
+    const usage = extractUsage(typedPayload);
+    if (usage) {
+      onlineUsage.value = usage;
+    }
+    const contentFromChoices = extractContentFromChoices(typedPayload);
+    if (contentFromChoices) {
+      return handleOnlinePayload(contentFromChoices);
     }
     if (Array.isArray(typedPayload.messages)) {
       return handleMessageArray(typedPayload.messages);
@@ -209,26 +410,104 @@ const handleParsedPayload = (payload: unknown): number => {
     if (typeof typedPayload.data === 'string') {
       return handleJsonlPayload(typedPayload.data);
     }
+    if (isSimpleMessage(payload)) {
+      const handled = SurfaceManager.processSimpleMessage(payload);
+      if (handled) {
+        rendererKey.value += 1;
+      }
+      return handled ? 1 : 0;
+    }
   }
 
   return 0;
 };
 
+const extractUsage = (payload: Record<string, unknown>): OnlineUsage | null => {
+  const usage = payload.usage;
+  if (!usage || typeof usage !== 'object') {
+    return null;
+  }
+  const usageRecord = usage as Record<string, unknown>;
+  const promptTokens = getNumber(usageRecord.prompt_tokens);
+  const completionTokens = getNumber(usageRecord.completion_tokens);
+  const totalTokens = getNumber(usageRecord.total_tokens);
+  const promptDetails = usageRecord.prompt_tokens_details;
+  const completionDetails = usageRecord.completion_tokens_details;
+
+  const cachedTokens = promptDetails && typeof promptDetails === 'object'
+    ? getNumber((promptDetails as Record<string, unknown>).cached_tokens)
+    : undefined;
+  const reasoningTokens = completionDetails && typeof completionDetails === 'object'
+    ? getNumber((completionDetails as Record<string, unknown>).reasoning_tokens)
+    : undefined;
+
+  return {
+    completionTokens,
+    promptTokens,
+    totalTokens,
+    cachedTokens,
+    reasoningTokens
+  };
+};
+
+const getNumber = (value: unknown): number | undefined => {
+  return typeof value === 'number' ? value : undefined;
+};
+
+const extractContentFromChoices = (payload: Record<string, unknown>): string | null => {
+  const choices = payload.choices;
+  if (!Array.isArray(choices) || choices.length === 0) {
+    return null;
+  }
+  const first = choices[0] as Record<string, unknown>;
+  if (first && typeof first.message === 'object') {
+    const message = first.message as Record<string, unknown>;
+    if (typeof message.content === 'string') {
+      return message.content;
+    }
+  }
+  if (typeof first.content === 'string') {
+    return first.content;
+  }
+  return null;
+};
+
+const extractStreamingContent = (payload: Record<string, unknown>): string | null => {
+  const choices = payload.choices;
+  if (!Array.isArray(choices) || choices.length === 0) {
+    return null;
+  }
+  const first = choices[0] as Record<string, unknown>;
+  const delta = first.delta;
+  if (delta && typeof delta === 'object') {
+    const deltaRecord = delta as Record<string, unknown>;
+    if (typeof deltaRecord.content === 'string') {
+      return deltaRecord.content;
+    }
+  }
+  return extractContentFromChoices(payload);
+};
+
 const handleMessageArray = (messages: unknown[]): number => {
   let handled = 0;
   for (const entry of messages) {
-    if (isV09Message(entry)) {
-      SurfaceManager.processV09Message(entry);
-      handled += 1;
+    if (isSimpleMessage(entry)) {
+      if (SurfaceManager.processSimpleMessage(entry)) {
+        handled += 1;
+      }
       continue;
     }
     if (typeof entry === 'string') {
       const parsed = tryParseJson(entry);
-      if (parsed && isV09Message(parsed)) {
-        SurfaceManager.processV09Message(parsed);
-        handled += 1;
+      if (parsed && isSimpleMessage(parsed)) {
+        if (SurfaceManager.processSimpleMessage(parsed)) {
+          handled += 1;
+        }
       }
     }
+  }
+  if (handled > 0) {
+    rendererKey.value += handled;
   }
   return handled;
 };
@@ -237,32 +516,91 @@ const handleJsonlPayload = (jsonlText: string): number => {
   const lines = jsonlText.split(/\r?\n/).filter((line) => line.trim().length > 0);
   let handled = 0;
   for (const rawLine of lines) {
-    const message = tryParseJson(rawLine.trim());
-    if (message && isV09Message(message)) {
-      SurfaceManager.processV09Message(message);
-      handled += 1;
+    const trimmed = rawLine.trim();
+    recordOnlineLine(trimmed);
+    const message = tryParseJson(trimmed);
+    if (message && isSimpleMessage(message)) {
+      if (SurfaceManager.processSimpleMessage(message)) {
+        handled += 1;
+      }
     }
+  }
+  if (handled > 0) {
+    rendererKey.value += handled;
   }
   return handled;
 };
 
-const isV09Message = (message: unknown): message is Parameters<typeof SurfaceManager.processV09Message>[0] => {
+const recordOnlineLine = (line: string): void => {
+  onlineJsonlLog.value.push(line);
+};
+
+const isSimpleMessage = (message: unknown): message is SimpleMessage => {
   if (!message || typeof message !== 'object') {
     return false;
   }
-  const typed = message as Parameters<typeof SurfaceManager.processV09Message>[0];
-  return (
-    isCreateSurface(typed) ||
-    isUpdateComponents(typed) ||
-    isUpdateDataModel(typed) ||
-    isDeleteSurface(typed) ||
-    isWatchDataModel(typed)
-  );
+  const typed = message as SimpleMessage;
+  if (typeof typed.id !== 'string' || typeof typed.type !== 'string') {
+    return false;
+  }
+  if (typed.type.trim().length === 0) {
+    return false;
+  }
+  if (typed.children !== undefined && !Array.isArray(typed.children)) {
+    return false;
+  }
+  return true;
+};
+
+const resolveClickLabel = (payload?: A2UIValueType): string | null => {
+  if (typeof payload === 'string') {
+    const trimmed = payload.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return null;
+  }
+  const record = payload as Record<string, A2UIValueType>;
+  const label = record.label ?? record.name ?? record.text;
+  if (typeof label === 'string') {
+    const trimmed = label.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  return null;
+};
+
+const resolveClickComponent = (payload?: A2UIValueType): string | null => {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return null;
+  }
+  const record = payload as Record<string, A2UIValueType>;
+  return typeof record.component === 'string' ? record.component : null;
+};
+
+const handleComponentEvent = (_eventId: string, payload?: A2UIValueType): void => {
+  const componentType = resolveClickComponent(payload);
+  if (componentType !== 'button' && componentType !== 'recommendgrid' && componentType !== 'grid-item') {
+    return;
+  }
+  const label = resolveClickLabel(payload);
+  if (!label) {
+    return;
+  }
+  const prompt = `用户点击了${label}`;
+  void sendOnlinePrompt(prompt, { pushStack: true });
+};
+
+const handleBack = (): void => {
+  restorePreviousSurface();
 };
 
 onMounted(() => {
   registerDefaultComponents();
-  startStream();
+  if (panel.value === 'mock') {
+    startStream();
+  } else if (panel.value === 'debug') {
+    resetOnlineState();
+  }
 });
 
 watch(panel, (nextPanel) => {
@@ -274,6 +612,9 @@ watch(panel, (nextPanel) => {
   streamStatus.value = 'idle';
   if (nextPanel === 'components') {
     showDemo();
+  }
+  if (nextPanel === 'debug') {
+    resetOnlineState();
   }
   if (nextPanel === 'shots') {
     showDemo();
@@ -373,6 +714,7 @@ watch(panel, (nextPanel) => {
               rows="4"
               placeholder="Type your prompt"
               v-model="onlinePrompt"
+              @keydown.enter.exact.prevent="sendOnlineRequest"
             />
           </div>
           <div class="a2ui-field">
@@ -397,6 +739,13 @@ watch(panel, (nextPanel) => {
           <p v-if="onlineElapsedMs !== null" class="a2ui-metadata">
             Elapsed: {{ onlineElapsedMs }} ms
           </p>
+          <p v-if="onlineUsage" class="a2ui-metadata">
+            Tokens: total {{ onlineUsage.totalTokens ?? '-' }},
+            prompt {{ onlineUsage.promptTokens ?? '-' }},
+            completion {{ onlineUsage.completionTokens ?? '-' }},
+            cached {{ onlineUsage.cachedTokens ?? '-' }},
+            reasoning {{ onlineUsage.reasoningTokens ?? '-' }}
+          </p>
           <p v-if="onlineError" class="a2ui-metadata">Error: {{ onlineError }}</p>
           <p class="a2ui-metadata">
             Use this panel for online debug sessions when transport is wired.
@@ -409,10 +758,23 @@ watch(panel, (nextPanel) => {
           <div class="a2ui-phone-frame">
             <div class="a2ui-phone-notch"></div>
             <div class="a2ui-phone-screen">
-              <A2UIRenderer :key="rendererKey" :surface-id="surfaceId" />
+              <A2UIRenderer :key="rendererKey" :surface-id="surfaceId" :on-event="handleComponentEvent" />
+              <button
+                v-if="canGoBack"
+                class="a2ui-back-button"
+                type="button"
+                aria-label="Back"
+                @click="handleBack"
+              >
+                <span class="a2ui-back-icon"></span>
+              </button>
             </div>
           </div>
           <div class="a2ui-phone-label">Phone preview</div>
+        </div>
+        <div v-if="panel === 'debug'" class="a2ui-console a2ui-card">
+          <div class="a2ui-console-title">JSONL Console</div>
+          <pre class="a2ui-console-body">{{ onlineJsonlLog.join('\n') }}</pre>
         </div>
       </main>
     </div>

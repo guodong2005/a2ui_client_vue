@@ -7,6 +7,15 @@ export type A2UIValueType =
   | A2UIValueType[]
   | Record<string, A2UIValueType>;
 
+export interface SimpleUpdateMessage {
+  id: string;
+  type: string;
+  props?: Record<string, A2UIValueType>;
+  children?: string[];
+}
+
+export type SimpleMessage = SimpleUpdateMessage;
+
 export interface A2UIV09Component {
   id: string;
   component?: string;
@@ -113,7 +122,7 @@ export interface DataBindingContext {
 }
 
 export interface A2UITransportStream {
-  onMessage?: (message: A2UIV09ServerMessage, progress: StreamProgress) => void;
+  onMessage?: (message: SimpleMessage, progress: StreamProgress) => void;
   onComplete?: (surfaceId: string) => void;
   onError?: (error: Error) => void;
 }

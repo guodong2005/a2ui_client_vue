@@ -67,6 +67,12 @@ export const A2UIComponent = defineComponent({
       }
 
       const componentType = SurfaceManager.normalizeComponentType(component.component ?? component.type ?? '');
+      if (!componentType) {
+        this.componentMissing = true;
+        this.componentType = '';
+        this.componentData = {};
+        return;
+      }
       this.componentType = componentType;
       this.componentMissing = false;
 

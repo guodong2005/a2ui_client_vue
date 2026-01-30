@@ -24,6 +24,23 @@ function buildDataAttrs(props: Record<string, A2UIValueType>, keys: string[]): R
 }
 
 export function registerDefaultComponents(): void {
+  const gradientOptions = [
+    'linear-gradient(135deg, #c7d2fe 0%, #fbcfe8 100%)',
+    'linear-gradient(135deg, #bae6fd 0%, #c4b5fd 100%)',
+    'linear-gradient(135deg, #bbf7d0 0%, #fef9c3 100%)',
+    'linear-gradient(135deg, #fde68a 0%, #fda4af 100%)',
+    'linear-gradient(135deg, #fecaca 0%, #d8b4fe 100%)',
+    'linear-gradient(135deg, #bfdbfe 0%, #a7f3d0 100%)'
+  ];
+
+  const pickGradient = (label: string): string => {
+    let hash = 0;
+    for (let i = 0; i < label.length; i += 1) {
+      hash = (hash * 31 + label.charCodeAt(i)) % gradientOptions.length;
+    }
+    return gradientOptions[hash] ?? gradientOptions[0];
+  };
+
   const TabsComponent = defineComponent({
     name: 'A2UITabs',
     props: {
@@ -294,36 +311,242 @@ export function registerDefaultComponents(): void {
       // Usage: see COMPONENT_USAGE.md (maincard section).
       const title = props.title ?? props.text ?? '';
       const items = Array.isArray(props.items) ? (props.items as Array<Record<string, A2UIValueType>>) : [];
+      const childIds = context.renderChildren ? asChildIds(props.children) : [];
 
-      const itemNodes = items.map((item) => {
-        const label = String(item.title ?? item.label ?? item.text ?? '');
-        const description = String(item.description ?? item.desc ?? '');
-        const reason = item.reason ?? item.note ?? '';
-        const onPress = typeof item.onPress === 'string' ? item.onPress : undefined;
-        const showArrow = Boolean(item.showArrow ?? onPress);
+      const itemNodes = childIds.length > 0 && context.renderChildren
+        ? context.renderChildren(childIds)
+        : items.map((item) => {
+            const label = String(item.title ?? item.label ?? item.text ?? '');
+            const description = String(item.description ?? item.desc ?? '');
+            const reason = item.reason ?? item.note ?? '';
+            const onPress = typeof item.onPress === 'string' ? item.onPress : undefined;
+            const showArrow = Boolean(item.showArrow ?? onPress);
 
-        return h(
-          'div',
-          {
-            class: ['a2ui-maincard-item', !reason ? 'a2ui-maincard-item-noreason' : '']
-          },
-          [
-            h('div', { class: 'a2ui-maincard-item-content' }, [
-              h('div', { class: 'a2ui-maincard-item-header' }, [
-                h('span', { class: 'a2ui-maincard-item-title' }, label),
-                showArrow ? h('span', { class: 'a2ui-maincard-chevron' }) : null
-              ]),
-              description ? h('div', { class: 'a2ui-maincard-item-desc' }, description) : null,
-              reason ? h('div', { class: 'a2ui-maincard-item-reason' }, String(reason)) : null
-            ])
-          ]
-        );
-      });
+            return h(
+              'div',
+              {
+                class: ['a2ui-maincard-item', !reason ? 'a2ui-maincard-item-noreason' : '']
+              },
+              [
+                h('div', { class: 'a2ui-maincard-item-content' }, [
+                  h('div', { class: 'a2ui-maincard-item-header' }, [
+                    h('span', { class: 'a2ui-maincard-item-title' }, label),
+                    showArrow ? h('span', { class: 'a2ui-maincard-chevron' }) : null
+                  ]),
+                  description ? h('div', { class: 'a2ui-maincard-item-desc' }, description) : null,
+                  reason ? h('div', { class: 'a2ui-maincard-item-reason' }, String(reason)) : null
+                ])
+              ]
+            );
+          });
 
       return h('div', { class: 'a2ui-maincard' }, [
         title ? h('div', { class: 'a2ui-maincard-title' }, String(title)) : null,
         h('div', { class: 'a2ui-maincard-items' }, itemNodes)
       ]);
+    }
+  });
+
+  Catalog.register({
+    type: 'maincard-item',
+    componentBuilder: (props, context) => {
+      const label = String(props.title ?? props.label ?? props.text ?? '');
+      const description = String(props.description ?? props.desc ?? '');
+      const reason = props.reason ?? props.note ?? '';
+      const onPress = typeof props.onPress === 'string' ? props.onPress : undefined;
+      const showArrow = Boolean(props.showArrow ?? onPress);
+      const childIds = context.renderChildren ? asChildIds(props.children) : [];
+
+      const content = childIds.length > 0 && context.renderChildren
+        ? context.renderChildren(childIds)
+        : [
+            h('div', { class: 'a2ui-maincard-item-header' }, [
+              h('span', { class: 'a2ui-maincard-item-title' }, label),
+              showArrow ? h('span', { class: 'a2ui-maincard-chevron' }) : null
+            ]),
+            description ? h('div', { class: 'a2ui-maincard-item-desc' }, description) : null,
+            reason ? h('div', { class: 'a2ui-maincard-item-reason' }, String(reason)) : null
+          ];
+
+      return h(
+        'div',
+        { class: ['a2ui-maincard-item', !reason ? 'a2ui-maincard-item-noreason' : ''] },
+        [h('div', { class: 'a2ui-maincard-item-content' }, content)]
+      );
+    }
+  });
+
+  Catalog.register({
+    type: 'recommendgrid',
+    componentBuilder: (props, context) => {
+      const childIds = context.renderChildren ? asChildIds(props.children) : [];
+      if (childIds.length > 0 && context.renderChildren) {
+        return h('div', { class: 'a2ui-recommend-grid' }, context.renderChildren(childIds));
+      }
+
+      const items = Array.isArray(props.items) ? (props.items as Array<Record<string, A2UIValueType>>) : [];
+      const nodes = items.map((item) => {
+        const name = String(item.name ?? item.title ?? '');
+        const description = String(item.description ?? item.desc ?? '');
+        const src = item.src ?? item.image ?? item.url;
+        const hasImage = typeof src === 'string' && src.length > 0;
+        const gradient = pickGradient(name || description || 'item');
+        const label = name || description || '选项';
+        const onClick = () => {
+          if (!context.onEvent) {
+            return;
+          }
+          const payload: Record<string, A2UIValueType> = {
+            label,
+            component: 'recommendgrid'
+          };
+          if (typeof item.id === 'string') {
+            payload.itemId = item.id;
+          }
+          context.onEvent('a2ui.click', payload);
+        };
+
+        return h('div', { class: 'a2ui-recommend-item', onClick }, [
+          hasImage
+            ? h('img', { class: 'a2ui-recommend-image', src: String(src), alt: name })
+            : h('div', { class: 'a2ui-recommend-image', style: { background: gradient } }),
+          h('div', { class: 'a2ui-recommend-name' }, name),
+          description ? h('div', { class: 'a2ui-recommend-desc' }, description) : null
+        ]);
+      });
+
+      return h('div', { class: 'a2ui-recommend-grid' }, nodes);
+    }
+  });
+
+  Catalog.register({
+    type: 'grid-item',
+    componentBuilder: (props, context) => {
+      const childIds = context.renderChildren ? asChildIds(props.children) : [];
+      if (childIds.length > 0 && context.renderChildren) {
+        const label = String(props.name ?? props.title ?? props.text ?? '选项');
+        const onClick = () => {
+          if (!context.onEvent) {
+            return;
+          }
+          const payload: Record<string, A2UIValueType> = {
+            label,
+            component: 'grid-item'
+          };
+          if (typeof props.sourceComponentId === 'string') {
+            payload.sourceComponentId = props.sourceComponentId;
+          }
+          context.onEvent('a2ui.click', payload);
+        };
+        return h('div', { class: 'a2ui-recommend-item', onClick }, context.renderChildren(childIds));
+      }
+
+      const name = String(props.name ?? props.title ?? props.text ?? '');
+      const description = String(props.description ?? props.desc ?? '');
+      const src = props.src ?? props.image ?? props.url;
+      const hasImage = typeof src === 'string' && src.length > 0;
+      const gradient = pickGradient(name || description || 'item');
+      const label = name || description || '选项';
+      const onClick = () => {
+        if (!context.onEvent) {
+          return;
+        }
+        const payload: Record<string, A2UIValueType> = {
+          label,
+          component: 'grid-item'
+        };
+        if (typeof props.sourceComponentId === 'string') {
+          payload.sourceComponentId = props.sourceComponentId;
+        }
+        context.onEvent('a2ui.click', payload);
+      };
+
+      return h('div', { class: 'a2ui-recommend-item', onClick }, [
+        hasImage
+          ? h('img', { class: 'a2ui-recommend-image', src: String(src), alt: name })
+          : h('div', { class: 'a2ui-recommend-image', style: { background: gradient } }),
+        h('div', { class: 'a2ui-recommend-name' }, name),
+        description ? h('div', { class: 'a2ui-recommend-desc' }, description) : null
+      ]);
+    }
+  });
+
+  const ChoiceGroup = defineComponent({
+    name: 'A2UIChoiceGroup',
+    props: {
+      title: {
+        type: String,
+        required: false
+      },
+      items: {
+        type: Array as () => Array<Record<string, A2UIValueType>>,
+        required: true
+      },
+      selected: {
+        type: String,
+        required: false
+      },
+      onChange: {
+        type: Function as () => ((value: string) => void),
+        required: false
+      }
+    },
+    setup(props) {
+      const current = ref(props.selected ?? '');
+      const update = (value: string) => {
+        current.value = value;
+        if (props.onChange) {
+          props.onChange(value);
+        }
+      };
+      return () =>
+        h('div', { class: 'a2ui-choicegroup' }, [
+          props.title ? h('div', { class: 'a2ui-choice-title' }, String(props.title)) : null,
+          h(
+            'div',
+            { class: 'a2ui-choice-list' },
+            props.items.map((item) => {
+              const label = String(item.label ?? item.title ?? item.text ?? '');
+              const value = String(item.value ?? label);
+              const isSelected = current.value === value;
+              return h(
+                'button',
+                {
+                  class: isSelected
+                    ? 'a2ui-choice-item a2ui-choice-item-active'
+                    : 'a2ui-choice-item',
+                  type: 'button',
+                  onClick: () => update(value)
+                },
+                [
+                  h('span', { class: 'a2ui-choice-label' }, label),
+                  h('span', { class: isSelected ? 'a2ui-choice-dot a2ui-choice-dot-active' : 'a2ui-choice-dot' })
+                ]
+              );
+            })
+          )
+        ]);
+    }
+  });
+
+  Catalog.register({
+    type: 'choicegroup',
+    componentBuilder: (props, context) => {
+      const items = Array.isArray(props.items) ? (props.items as Array<Record<string, A2UIValueType>>) : [];
+      const onChange = typeof props.onPress === 'string'
+        ? (value: string) => {
+            if (context.onEvent) {
+              context.onEvent(props.onPress as string, value);
+            }
+          }
+        : undefined;
+
+      return h(ChoiceGroup, {
+        title: typeof props.title === 'string' ? props.title : undefined,
+        items,
+        selected: typeof props.selected === 'string' ? props.selected : undefined,
+        onChange
+      });
     }
   });
 }
