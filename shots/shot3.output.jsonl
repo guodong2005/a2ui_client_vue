@@ -1,0 +1,93 @@
+[
+  {
+    "id": "shot3-root",
+    "type": "column",
+    "children": [
+      "shot3-title",
+      "shot3-subtitle",
+      "shot3-actioncard",
+      "shot3-actions"
+    ]
+  },
+  {
+    "id": "shot3-title",
+    "type": "title",
+    "props": {
+      "text": "尊贵咖啡推荐"
+    }
+  },
+  {
+    "id": "shot3-subtitle",
+    "type": "subtitle",
+    "props": {
+      "text": "巴西波旁咖啡详情"
+    }
+  },
+  {
+    "id": "shot3-actioncard",
+    "type": "maincard",
+    "props": {
+      "title": "推荐亮点"
+    },
+    "children": [
+      "shot3-item-1",
+      "shot3-item-2",
+      "shot3-item-3",
+      "shot3-item-4"
+    ]
+  },
+  {
+    "id": "shot3-item-1",
+    "type": "maincard-item",
+    "props": {
+      "title": "巴西波旁咖啡",
+      "reason": "坚果香气、平衡醇厚"
+    }
+  },
+  {
+    "id": "shot3-item-2",
+    "type": "maincard-item",
+    "props": {
+      "title": "产地",
+      "reason": "巴西米纳斯吉拉斯州"
+    }
+  },
+  {
+    "id": "shot3-item-3",
+    "type": "maincard-item",
+    "props": {
+      "title": "风味",
+      "reason": "焦糖、坚果、巧克力尾韵"
+    }
+  },
+  {
+    "id": "shot3-item-4",
+    "type": "maincard-item",
+    "props": {
+      "title": "适合场景",
+      "reason": "日常饮用、奶咖基底"
+    }
+  },
+  {
+    "id": "shot3-actions",
+    "type": "row",
+    "children": [
+      "shot3-secondary",
+      "shot3-primary"
+    ]
+  },
+  {
+    "id": "shot3-secondary",
+    "type": "button",
+    "props": {
+      "text": "想试同款低因"
+    }
+  },
+  {
+    "id": "shot3-primary",
+    "type": "button",
+    "props": {
+      "text": "想了解冲泡方法"
+    }
+  }
+]
