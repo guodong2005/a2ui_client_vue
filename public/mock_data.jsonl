@@ -1,0 +1,8 @@
+{"createSurface":{"surfaceId":"main","catalogId":"https://a2ui.org/specification/v0_9/standard_catalog.json"}}
+{"updateComponents":{"surfaceId":"main","components":[{"id":"root","component":"column","children":["title","actionRow","items"],"justify":"start","align":"stretch","space":16,"padding":24}]}}
+{"updateComponents":{"surfaceId":"main","components":[{"id":"title","component":"text","text":"示例页面"}]}}
+{"updateComponents":{"surfaceId":"main","components":[{"id":"actionRow","component":"row","children":["primaryButton"],"justify":"start","align":"center","space":12}]}}
+{"updateComponents":{"surfaceId":"main","components":[{"id":"primaryButton","component":"button","text":"开始","sourceComponentId":"root","onPress":"startAction"}]}}
+{"updateComponents":{"surfaceId":"main","components":[{"id":"items","component":"list","children":["item1","item2"]}]}}
+{"updateComponents":{"surfaceId":"main","components":[{"id":"item1","component":"text","text":"项目一"}]}}
+{"updateComponents":{"surfaceId":"main","components":[{"id":"item2","component":"text","text":"项目二"}]}}

@@ -1,0 +1,578 @@
+import type {
+  A2UIV09Component,
+  A2UIV09ServerMessage,
+  A2UIValueType,
+  ClientErrorMessage,
+  StreamProgress,
+  SurfaceData
+} from './types';
+import {
+  isCreateSurface,
+  isDeleteSurface,
+  isUpdateComponents,
+  isUpdateDataModel,
+  isWatchDataModel
+} from './typeGuards';
+
+export type ClientErrorCallback = (message: ClientErrorMessage) => void;
+export type StreamProgressCallback = (progress: StreamProgress) => void;
+
+interface ComponentProps {
+  children?: A2UIValueType;
+  child?: A2UIValueType;
+  text?: A2UIValueType;
+  content?: A2UIValueType;
+  justify?: A2UIValueType;
+  align?: A2UIValueType;
+  justifyContent?: A2UIValueType;
+  alignItems?: A2UIValueType;
+  action?: A2UIValueType;
+  onPress?: A2UIValueType;
+  sourceComponentId?: A2UIValueType;
+}
+
+interface ActionPayload {
+  name?: A2UIValueType;
+}
+
+export class SurfaceManager {
+  private static surfaces = new Map<string, SurfaceData>();
+  private static clientErrorCallbacks: ClientErrorCallback[] = [];
+  private static streamProgressCallbacks = new Map<string, StreamProgressCallback[]>();
+  private static componentBuffers = new Map<string, A2UIV09Component[]>();
+  private static componentMaps = new Map<string, Map<string, A2UIV09Component>>();
+  private static componentOrder = new Map<string, string[]>();
+  private static streamingActive = new Map<string, boolean>();
+  private static lastSurfaceIdFromStream: string | null = null;
+
+  static onClientError(callback: ClientErrorCallback): void {
+    if (typeof callback !== 'function') {
+      console.error('SurfaceManager: invalid error callback', callback);
+      return;
+    }
+    SurfaceManager.clientErrorCallbacks.push(callback);
+  }
+
+  static reportClientError(message: ClientErrorMessage): void {
+    if (!message || !message.error) {
+      console.error('SurfaceManager: invalid client error message', message);
+      return;
+    }
+    for (const callback of SurfaceManager.clientErrorCallbacks) {
+      try {
+        callback(message);
+      } catch (error) {
+        console.error('SurfaceManager: client error callback failed', error);
+      }
+    }
+  }
+
+  static createSurface(surfaceId: string, initialData: SurfaceData): void {
+    if (!surfaceId || typeof surfaceId !== 'string') {
+      console.error('SurfaceManager: invalid surfaceId', surfaceId);
+      return;
+    }
+    SurfaceManager.surfaces.set(surfaceId, initialData);
+    SurfaceManager.componentMaps.set(surfaceId, new Map());
+    SurfaceManager.componentOrder.set(surfaceId, []);
+    SurfaceManager.streamingActive.set(surfaceId, false);
+
+    if (initialData.components && initialData.components.length > 0) {
+      SurfaceManager.applyComponents(surfaceId, initialData.components);
+    }
+  }
+
+  static getSurface(surfaceId: string): SurfaceData | null {
+    if (!surfaceId || typeof surfaceId !== 'string') {
+      return null;
+    }
+    return SurfaceManager.surfaces.get(surfaceId) || null;
+  }
+
+  static getRootComponentIds(surfaceId: string): string[] {
+    const surface = SurfaceManager.getSurface(surfaceId);
+    if (!surface?.rootComponentIds) {
+      return [];
+    }
+    return [...surface.rootComponentIds];
+  }
+
+  static getComponentById(surfaceId: string, componentId: string): A2UIV09Component | null {
+    if (!surfaceId || typeof surfaceId !== 'string') {
+      return null;
+    }
+    if (!componentId || typeof componentId !== 'string') {
+      return null;
+    }
+    const componentMap = SurfaceManager.componentMaps.get(surfaceId);
+    return componentMap?.get(componentId) || null;
+  }
+
+  static normalizeComponentType(componentType: string): string {
+    if (!componentType || typeof componentType !== 'string') {
+      return '';
+    }
+    return componentType.toLowerCase();
+  }
+
+  static getComponentProps(surfaceId: string, component: A2UIV09Component): Record<string, A2UIValueType> {
+    const props = SurfaceManager.buildRawProps(component);
+    const typedProps = props as ComponentProps;
+    const type = SurfaceManager.normalizeComponentType(component.component ?? component.type ?? '');
+
+    const hasChildProp = typedProps.children !== undefined || typedProps.child !== undefined;
+    const childIds = SurfaceManager.collectChildIdsFromProps(typedProps);
+    if (hasChildProp) {
+      typedProps.children = childIds;
+    }
+    if (typedProps.child !== undefined) {
+      typedProps.child = undefined;
+    }
+
+    if (type === 'text') {
+      const textVal = typedProps.text;
+      if (typedProps.content === undefined && textVal !== undefined) {
+        typedProps.content = typeof textVal === 'string' ? textVal : String(textVal);
+      }
+      if (typedProps.content !== undefined && typeof typedProps.content !== 'string') {
+        typedProps.content = String(typedProps.content);
+      }
+    }
+
+    if (type === 'row' || type === 'column') {
+      const justifyVal = typedProps.justify;
+      const alignVal = typedProps.align;
+      if (typedProps.justifyContent === undefined && justifyVal !== undefined) {
+        typedProps.justifyContent = justifyVal;
+      }
+      if (typedProps.alignItems === undefined && alignVal !== undefined) {
+        typedProps.alignItems = alignVal;
+      }
+    }
+
+    if (type === 'button') {
+      const actionVal = typedProps.action;
+      if (
+        typedProps.onPress === undefined &&
+        actionVal &&
+        typeof actionVal === 'object' &&
+        !Array.isArray(actionVal)
+      ) {
+        const action = actionVal as ActionPayload;
+        const name = action.name;
+        if (typeof name === 'string') {
+          typedProps.onPress = name;
+        }
+      }
+      if (typedProps.text === undefined && typedProps.content !== undefined) {
+        typedProps.text = typeof typedProps.content === 'string'
+          ? typedProps.content
+          : String(typedProps.content);
+      }
+      if (typedProps.sourceComponentId === undefined && component.id) {
+        typedProps.sourceComponentId = component.id;
+      }
+      if (typedProps.text === undefined && childIds.length > 0) {
+        const childComp = SurfaceManager.getComponentById(surfaceId, childIds[0]);
+        if (childComp) {
+          const childProps = SurfaceManager.buildRawProps(childComp);
+          const childType = SurfaceManager.normalizeComponentType(childComp.component);
+          if (childType === 'text') {
+            const childData = childProps as ComponentProps;
+            const childText = childData.text !== undefined ? childData.text : childData.content;
+            if (childText !== undefined) {
+              typedProps.text = typeof childText === 'string' ? childText : String(childText);
+            }
+          }
+        }
+      }
+    }
+
+    return props;
+  }
+
+  static processJsonlLine(line: string): boolean {
+    if (!line || typeof line !== 'string') {
+      console.error('[SurfaceManager] invalid JSONL line');
+      return false;
+    }
+    try {
+      const message = JSON.parse(line) as A2UIV09ServerMessage;
+      if (!message || typeof message !== 'object') {
+        console.error('[SurfaceManager] parsed message invalid');
+        return false;
+      }
+      return SurfaceManager.processV09Message(message);
+    } catch (error) {
+      console.error('[SurfaceManager] JSONL parse failed:', error);
+      return false;
+    }
+  }
+
+  static onStreamProgress(surfaceId: string, callback: StreamProgressCallback): void {
+    if (!surfaceId || typeof surfaceId !== 'string') {
+      console.error('SurfaceManager: invalid surfaceId', surfaceId);
+      return;
+    }
+    if (typeof callback !== 'function') {
+      console.error('SurfaceManager: invalid progress callback', callback);
+      return;
+    }
+    if (!SurfaceManager.streamProgressCallbacks.has(surfaceId)) {
+      SurfaceManager.streamProgressCallbacks.set(surfaceId, []);
+    }
+    SurfaceManager.streamProgressCallbacks.get(surfaceId)!.push(callback);
+  }
+
+  static removeStreamProgressCallback(surfaceId: string, callback: StreamProgressCallback): void {
+    if (!surfaceId || typeof surfaceId !== 'string') {
+      return;
+    }
+    const callbacks = SurfaceManager.streamProgressCallbacks.get(surfaceId);
+    if (callbacks) {
+      const index = callbacks.indexOf(callback);
+      if (index !== -1) {
+        callbacks.splice(index, 1);
+      }
+    }
+  }
+
+  static isStreamingActive(surfaceId: string): boolean {
+    return SurfaceManager.streamingActive.get(surfaceId) ?? false;
+  }
+
+  static completeStreaming(surfaceId: string): void {
+    SurfaceManager.streamingActive.set(surfaceId, false);
+    SurfaceManager.notifyStreamProgress({
+      surfaceId,
+      totalComponents: SurfaceManager.componentBuffers.get(surfaceId)?.length || 0,
+      receivedComponents: SurfaceManager.componentBuffers.get(surfaceId)?.length || 0,
+      isComplete: true
+    });
+  }
+
+  static processV09Message(message: A2UIV09ServerMessage): boolean {
+    if (!message || typeof message !== 'object') {
+      console.error('SurfaceManager: invalid v0.9 message');
+      return false;
+    }
+
+    try {
+      if (isCreateSurface(message)) {
+        const surfaceId = message.createSurface.surfaceId;
+        SurfaceManager.lastSurfaceIdFromStream = surfaceId;
+        if (!SurfaceManager.getSurface(surfaceId)) {
+          SurfaceManager.createSurface(surfaceId, {
+            components: [],
+            lastUpdate: Date.now()
+          });
+        }
+        SurfaceManager.componentBuffers.set(surfaceId, []);
+        if (message.createSurface.components && message.createSurface.components.length > 0) {
+          SurfaceManager.applyComponents(surfaceId, message.createSurface.components);
+          SurfaceManager.attachParentChildren(surfaceId, message.createSurface.components);
+        }
+        return true;
+      }
+
+      if (isUpdateComponents(message)) {
+        const surfaceId = message.updateComponents.surfaceId ?? SurfaceManager.lastSurfaceIdFromStream;
+        if (!surfaceId) {
+          console.error('SurfaceManager: updateComponents missing surfaceId');
+          return false;
+        }
+        SurfaceManager.lastSurfaceIdFromStream = surfaceId;
+        const components = message.updateComponents.components;
+        SurfaceManager.streamingActive.set(surfaceId, true);
+
+        const surface = SurfaceManager.getSurface(surfaceId);
+        if (!surface) {
+          console.error(`Surface ${surfaceId} does not exist`);
+          return false;
+        }
+
+        let buffer = SurfaceManager.componentBuffers.get(surfaceId);
+        if (!buffer) {
+          buffer = [];
+          SurfaceManager.componentBuffers.set(surfaceId, buffer);
+        }
+
+        for (const component of components) {
+          buffer.push(component);
+        }
+
+        SurfaceManager.applyComponents(surfaceId, components);
+        SurfaceManager.attachParentChildren(surfaceId, components);
+
+        SurfaceManager.notifyStreamProgress({
+          surfaceId,
+          totalComponents: buffer.length,
+          receivedComponents: buffer.length,
+          isComplete: false
+        });
+        return true;
+      }
+
+      if (isUpdateDataModel(message)) {
+        const surfaceId = message.updateDataModel.surfaceId;
+        const updates = message.updateDataModel.updates;
+
+        const dataMap: Record<string, A2UIValueType> = {};
+        for (const update of updates) {
+          dataMap[update.path] = update.value as A2UIValueType;
+        }
+
+        return SurfaceManager.updateSurfaceData(surfaceId, dataMap);
+      }
+
+      if (isDeleteSurface(message)) {
+        const surfaceId = message.deleteSurface.surfaceId;
+        SurfaceManager.componentBuffers.delete(surfaceId);
+        SurfaceManager.streamingActive.delete(surfaceId);
+        SurfaceManager.streamProgressCallbacks.delete(surfaceId);
+        return SurfaceManager.removeSurface(surfaceId);
+      }
+
+      if (isWatchDataModel(message)) {
+        return true;
+      }
+
+      console.warn('SurfaceManager: unknown A2UI v0.9 message type');
+      return false;
+    } catch (error) {
+      console.error('SurfaceManager: failed to handle v0.9 message:', error);
+      return false;
+    }
+  }
+
+  private static ensureComponentIndex(surfaceId: string): void {
+    if (!SurfaceManager.componentMaps.has(surfaceId)) {
+      SurfaceManager.componentMaps.set(surfaceId, new Map());
+    }
+    if (!SurfaceManager.componentOrder.has(surfaceId)) {
+      SurfaceManager.componentOrder.set(surfaceId, []);
+    }
+  }
+
+  private static applyComponents(surfaceId: string, components: A2UIV09Component[]): void {
+    SurfaceManager.ensureComponentIndex(surfaceId);
+    const componentMap = SurfaceManager.componentMaps.get(surfaceId)!;
+    const order = SurfaceManager.componentOrder.get(surfaceId)!;
+    for (const comp of components) {
+      if (!comp || typeof comp.id !== 'string') {
+        continue;
+      }
+      if (!comp.component && comp.type) {
+        comp.component = comp.type;
+      }
+      if (!componentMap.has(comp.id)) {
+        order.push(comp.id);
+      }
+      componentMap.set(comp.id, comp);
+    }
+    const surface = SurfaceManager.surfaces.get(surfaceId);
+    if (surface) {
+      surface.components = Array.from(componentMap.values());
+      surface.rootComponentIds = SurfaceManager.computeRootComponentIds(componentMap, order);
+      surface.lastUpdate = Date.now();
+    }
+  }
+
+  private static computeRootComponentIds(
+    componentMap: Map<string, A2UIV09Component>,
+    order: string[]
+  ): string[] {
+    const referenced = new Set<string>();
+    const components = Array.from(componentMap.values());
+    for (const comp of components) {
+      const rawProps = SurfaceManager.buildRawProps(comp) as ComponentProps;
+      const childIds = SurfaceManager.collectChildIdsFromProps(rawProps);
+      for (const childId of childIds) {
+        referenced.add(childId);
+      }
+      if (typeof comp.parent === 'string' && comp.parent.length > 0) {
+        referenced.add(comp.id);
+      }
+    }
+
+    const roots: string[] = [];
+    const orderedIds = order.length > 0 ? order : Array.from(componentMap.keys());
+    for (const id of orderedIds) {
+      if (componentMap.has(id) && !referenced.has(id)) {
+        roots.push(id);
+      }
+    }
+    return roots;
+  }
+
+  private static buildRawProps(component: A2UIV09Component): Record<string, A2UIValueType> {
+    const propEntries: Array<[string, A2UIValueType]> = [];
+    const extraProps = component.extraProperties;
+    if (extraProps && typeof extraProps === 'object' && !Array.isArray(extraProps)) {
+      const entries = Object.entries(extraProps as Record<string, A2UIValueType>);
+      for (const entry of entries) {
+        propEntries.push(entry as [string, A2UIValueType]);
+      }
+    }
+
+    const fields: Array<keyof A2UIV09Component> = [
+      'children',
+      'child',
+      'text',
+      'content',
+      'justify',
+      'align',
+      'space',
+      'padding',
+      'action',
+      'onPress',
+      'sourceComponentId',
+      'tabs'
+    ];
+
+    for (const field of fields) {
+      const value = component[field];
+      if (value !== undefined) {
+        propEntries.push([field, value as A2UIValueType]);
+      }
+    }
+
+    const props: Record<string, A2UIValueType> = {};
+    for (const [key, value] of propEntries) {
+      props[key] = value;
+    }
+    return props;
+  }
+
+  private static attachParentChildren(surfaceId: string, components: A2UIV09Component[]): void {
+    const componentMap = SurfaceManager.componentMaps.get(surfaceId);
+    if (!componentMap) {
+      return;
+    }
+
+    for (const comp of components) {
+      if (!comp || typeof comp.id !== 'string') {
+        continue;
+      }
+      const parentId = comp.parent;
+      if (!parentId || typeof parentId !== 'string') {
+        continue;
+      }
+      const parent = componentMap.get(parentId);
+      if (!parent) {
+        continue;
+      }
+      const existingChildren = Array.isArray(parent.children)
+        ? (parent.children as A2UIValueType[])
+        : parent.children !== undefined
+          ? [parent.children]
+          : [];
+      if (!existingChildren.includes(comp.id)) {
+        existingChildren.push(comp.id);
+      }
+      parent.children = existingChildren;
+      componentMap.set(parentId, parent);
+    }
+  }
+
+  private static collectChildIdsFromProps(props: ComponentProps): string[] {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    const pushId = (val: A2UIValueType): void => {
+      if (typeof val !== 'string' || val.length === 0) {
+        return;
+      }
+      if (seen.has(val)) {
+        return;
+      }
+      seen.add(val);
+      ids.push(val);
+    };
+
+    const childrenVal = props.children;
+    if (Array.isArray(childrenVal)) {
+      for (const child of childrenVal as A2UIValueType[]) {
+        pushId(child);
+      }
+    } else if (childrenVal !== undefined) {
+      pushId(childrenVal);
+    }
+
+    const childVal = props.child;
+    if (childVal !== undefined) {
+      pushId(childVal);
+    }
+
+    const tabsVal = (props as Record<string, A2UIValueType>).tabs;
+    if (Array.isArray(tabsVal)) {
+      for (const tabItem of tabsVal as A2UIValueType[]) {
+        if (!tabItem || typeof tabItem !== 'object') {
+          continue;
+        }
+        const tabRecord = tabItem as Record<string, A2UIValueType>;
+        if (tabRecord.child !== undefined) {
+          pushId(tabRecord.child);
+        }
+        const tabChildren = tabRecord.children;
+        if (Array.isArray(tabChildren)) {
+          for (const child of tabChildren as A2UIValueType[]) {
+            pushId(child);
+          }
+        }
+      }
+    }
+
+    return ids;
+  }
+
+  private static notifyStreamProgress(progress: StreamProgress): void {
+    const callbacks = SurfaceManager.streamProgressCallbacks.get(progress.surfaceId);
+    if (callbacks) {
+      for (const callback of callbacks) {
+        try {
+          callback(progress);
+        } catch (error) {
+          console.error('SurfaceManager: progress callback failed', error);
+        }
+      }
+    }
+  }
+
+  private static updateSurfaceData(surfaceId: string, data: Record<string, A2UIValueType>): boolean {
+    if (!surfaceId || typeof surfaceId !== 'string') {
+      console.error('SurfaceManager: invalid surfaceId', surfaceId);
+      return false;
+    }
+    if (!data || typeof data !== 'object') {
+      console.error('SurfaceManager: invalid data payload', data);
+      return false;
+    }
+
+    const surface = SurfaceManager.surfaces.get(surfaceId);
+    if (!surface) {
+      console.error(`Surface ${surfaceId} does not exist`);
+      return false;
+    }
+
+    if (!surface.dataModel) {
+      surface.dataModel = {};
+    }
+    for (const [key, value] of Object.entries(data)) {
+      surface.dataModel[key] = value;
+    }
+    surface.lastUpdate = Date.now();
+    return true;
+  }
+
+  private static removeSurface(surfaceId: string): boolean {
+    if (!SurfaceManager.surfaces.has(surfaceId)) {
+      return false;
+    }
+    SurfaceManager.surfaces.delete(surfaceId);
+    SurfaceManager.componentMaps.delete(surfaceId);
+    SurfaceManager.componentOrder.delete(surfaceId);
+    SurfaceManager.componentBuffers.delete(surfaceId);
+    SurfaceManager.streamingActive.delete(surfaceId);
+    return true;
+  }
+}
