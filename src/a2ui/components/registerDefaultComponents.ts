@@ -149,14 +149,19 @@ export function registerDefaultComponents(): void {
     type: 'button',
     componentBuilder: (props, context) => {
       const text = props.text ?? 'Button';
-      const eventId = typeof props.onPress === 'string' ? props.onPress : undefined;
+      const eventId = 'a2ui.click';
       return h(
         'button',
         {
           class: 'a2ui-button',
           onClick: () => {
-            if (eventId && context.onEvent) {
-              context.onEvent(eventId, props as Record<string, A2UIValueType>);
+            if (context.onEvent) {
+              const payload: Record<string, A2UIValueType> = {
+                ...(props as Record<string, A2UIValueType>),
+                component: 'button',
+                label: typeof text === 'string' ? text : String(text)
+              };
+              context.onEvent(eventId, payload);
             }
           }
         },

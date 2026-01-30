@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, toRaw, watch } from 'vue';
 import {
   A2UIRenderer,
   registerDefaultComponents,
@@ -26,6 +26,7 @@ const streamToken = ref(0);
 const rendererKey = ref(0);
 const surfaceStack = ref<SurfaceData[]>([]);
 const canGoBack = computed(() => surfaceStack.value.length > 0);
+const onlineAbortController = ref<AbortController | null>(null);
 
 interface OnlineUsage {
   completionTokens?: number;
@@ -59,11 +60,42 @@ const resetOnlineRequestState = () => {
   onlineJsonlLog.value = [];
 };
 
-const cloneSurfaceData = (surface: SurfaceData): SurfaceData => {
-  if (typeof structuredClone === 'function') {
-    return structuredClone(surface);
+const abortOnlineRequest = () => {
+  const controller = onlineAbortController.value;
+  if (controller) {
+    controller.abort();
+    onlineAbortController.value = null;
   }
-  return JSON.parse(JSON.stringify(surface)) as SurfaceData;
+  if (onlineStatus.value === 'streaming') {
+    onlineStatus.value = 'idle';
+  }
+};
+
+const sanitizeForClone = (value: unknown, seen: WeakMap<object, unknown>): unknown => {
+  if (!value || typeof value !== 'object') {
+    return value;
+  }
+  const raw = toRaw(value as object) as Record<string, unknown>;
+  const existing = seen.get(raw as object);
+  if (existing) {
+    return existing;
+  }
+  const output: Record<string, unknown> | unknown[] = Array.isArray(raw) ? [] : {};
+  seen.set(raw as object, output);
+  for (const [key, val] of Object.entries(raw)) {
+    if (typeof val === 'function') {
+      continue;
+    }
+    const cleaned = sanitizeForClone(val, seen);
+    if (cleaned !== undefined) {
+      (output as Record<string, unknown>)[key] = cleaned;
+    }
+  }
+  return output;
+};
+
+const cloneSurfaceData = (surface: SurfaceData): SurfaceData => {
+  return sanitizeForClone(surface, new WeakMap()) as SurfaceData;
 };
 
 const pushSurfaceSnapshot = (): void => {
@@ -146,6 +178,26 @@ const buildDemoComponents = (): A2UIV09Component[] => {
   ];
 };
 
+const buildMockDetailComponents = (label: string): A2UIV09Component[] => {
+  const rootId = 'mock-detail-root';
+  return [
+    {
+      id: rootId,
+      component: 'column',
+      children: ['mock-detail-title', 'mock-detail-subtitle', 'mock-detail-note']
+    },
+    { id: 'mock-detail-title', component: 'title', text: label },
+    { id: 'mock-detail-subtitle', component: 'subtitle', text: 'Mock detail page' },
+    { id: 'mock-detail-note', component: 'text', text: '本地 mock 预览未连接服务端。' }
+  ];
+};
+
+const showMockDetail = (label: string): void => {
+  const components = buildMockDetailComponents(label);
+  SurfaceManager.createSurface(surfaceId, { id: surfaceId, components });
+  rendererKey.value += 1;
+};
+
 const showDemo = () => {
   const components = buildDemoComponents();
   SurfaceManager.createSurface(surfaceId, { id: surfaceId, components });
@@ -189,7 +241,7 @@ const startStream = () => {
 
 const sendOnlinePrompt = async (prompt: string, options?: { pushStack?: boolean }): Promise<void> => {
   if (onlineStatus.value === 'streaming') {
-    return;
+    abortOnlineRequest();
   }
   const trimmed = prompt.trim();
   if (!trimmed) {
@@ -204,10 +256,13 @@ const sendOnlinePrompt = async (prompt: string, options?: { pushStack?: boolean 
 
   const startTime = performance.now();
   const endpoint = debugEndpoint.value.trim() || 'http://localhost:8000/chat';
+  const controller = new AbortController();
+  onlineAbortController.value = controller;
 
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         Accept: 'text/event-stream, application/json',
@@ -233,10 +288,17 @@ const sendOnlinePrompt = async (prompt: string, options?: { pushStack?: boolean 
     onlineStatus.value = 'complete';
     rendererKey.value += 1;
   } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      onlineStatus.value = 'idle';
+      return;
+    }
     onlineStatus.value = 'error';
     onlineError.value = error instanceof Error ? error.message : String(error);
     console.error(error);
   } finally {
+    if (onlineAbortController.value === controller) {
+      onlineAbortController.value = null;
+    }
     onlineElapsedMs.value = Math.round(performance.now() - startTime);
   }
 };
@@ -586,11 +648,17 @@ const handleComponentEvent = (_eventId: string, payload?: A2UIValueType): void =
   if (!label) {
     return;
   }
+  if (panel.value !== 'debug') {
+    pushSurfaceSnapshot();
+    showMockDetail(label);
+    return;
+  }
   const prompt = `用户点击了${label}`;
   void sendOnlinePrompt(prompt, { pushStack: true });
 };
 
 const handleBack = (): void => {
+  abortOnlineRequest();
   restorePreviousSurface();
 };
 
