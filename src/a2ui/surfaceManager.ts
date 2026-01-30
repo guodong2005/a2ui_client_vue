@@ -488,8 +488,24 @@ export class SurfaceManager {
     const component: A2UIV09Component = existing ? { ...existing } : { id: node.id };
     component.component = node.type;
 
+    const nodeRecord = node as Record<string, A2UIValueType>;
+    const extraFromNode: Record<string, A2UIValueType> = {};
+    for (const [key, value] of Object.entries(nodeRecord)) {
+      if (key === 'id' || key === 'type' || key === 'props' || key === 'children') {
+        continue;
+      }
+      if (value !== undefined) {
+        extraFromNode[key] = value;
+      }
+    }
+
     if (node.props !== undefined) {
-      component.extraProperties = { ...node.props };
+      component.extraProperties = {
+        ...extraFromNode,
+        ...node.props
+      };
+    } else if (Object.keys(extraFromNode).length > 0) {
+      component.extraProperties = { ...extraFromNode };
     } else if (existing?.extraProperties) {
       component.extraProperties = { ...existing.extraProperties };
     }
