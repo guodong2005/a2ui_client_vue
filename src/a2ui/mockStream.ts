@@ -4,6 +4,7 @@ import { SurfaceManager } from './surfaceManager';
 interface MockStreamOptions {
   url: string;
   gapSeconds: number;
+  surfaceId?: number;
   stream: A2UITransportStream;
   shouldContinue?: () => boolean;
 }
@@ -12,11 +13,11 @@ interface ProgressState {
   receivedComponents: number;
 }
 
-const progressBySurface = new Map<string, ProgressState>();
+const progressBySurface = new Map<number, ProgressState>();
 
 export async function simulateStreamingFromJsonl(options: MockStreamOptions): Promise<void> {
-  const { url, gapSeconds, stream, shouldContinue } = options;
-  const surfaceId = SurfaceManager.defaultSurfaceId;
+  const { url, gapSeconds, stream, shouldContinue, surfaceId } = options;
+  const activeSurfaceId = surfaceId ?? SurfaceManager.defaultSurfaceId;
   try {
     const response = await fetch(url);
     if (!response.ok) {
@@ -42,16 +43,19 @@ export async function simulateStreamingFromJsonl(options: MockStreamOptions): Pr
         return;
       }
 
+      if (message.surfaceId === undefined || message.surfaceId === null) {
+        message.surfaceId = activeSurfaceId;
+      }
       SurfaceManager.processSimpleMessage(message);
-      const progress = updateProgress(surfaceId);
+      const progress = updateProgress(activeSurfaceId);
       stream.onMessage?.(message, progress);
     }
 
-    SurfaceManager.completeStreaming(surfaceId);
-    progressBySurface.delete(surfaceId);
-    stream.onComplete?.(surfaceId);
+    SurfaceManager.completeStreaming(activeSurfaceId);
+    progressBySurface.delete(activeSurfaceId);
+    stream.onComplete?.(activeSurfaceId);
   } catch (error) {
-    progressBySurface.delete(surfaceId);
+    progressBySurface.delete(activeSurfaceId);
     stream.onError?.(error as Error);
   }
 }
@@ -69,7 +73,7 @@ function safeParseMessage(line: string): SimpleMessage | null {
   }
 }
 
-function updateProgress(surfaceId: string): StreamProgress {
+function updateProgress(surfaceId: number): StreamProgress {
   let progress = progressBySurface.get(surfaceId);
   if (!progress) {
     progress = { receivedComponents: 0 };

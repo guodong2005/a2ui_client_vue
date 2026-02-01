@@ -38,15 +38,15 @@ interface ActionPayload {
 }
 
 export class SurfaceManager {
-  static readonly defaultSurfaceId = 'default';
-  private static surfaces = new Map<string, SurfaceData>();
+  static readonly defaultSurfaceId = 0;
+  private static surfaces = new Map<number, SurfaceData>();
   private static clientErrorCallbacks: ClientErrorCallback[] = [];
-  private static streamProgressCallbacks = new Map<string, StreamProgressCallback[]>();
-  private static componentBuffers = new Map<string, A2UIV09Component[]>();
-  private static componentMaps = new Map<string, Map<string, A2UIV09Component>>();
-  private static componentOrder = new Map<string, string[]>();
-  private static streamingActive = new Map<string, boolean>();
-  private static lastSurfaceIdFromStream: string | null = null;
+  private static streamProgressCallbacks = new Map<number, StreamProgressCallback[]>();
+  private static componentBuffers = new Map<number, A2UIV09Component[]>();
+  private static componentMaps = new Map<number, Map<string, A2UIV09Component>>();
+  private static componentOrder = new Map<number, string[]>();
+  private static streamingActive = new Map<number, boolean>();
+  private static lastSurfaceIdFromStream: number | null = null;
 
   static onClientError(callback: ClientErrorCallback): void {
     if (typeof callback !== 'function') {
@@ -70,8 +70,8 @@ export class SurfaceManager {
     }
   }
 
-  static createSurface(surfaceId: string, initialData: SurfaceData): void {
-    if (!surfaceId || typeof surfaceId !== 'string') {
+  static createSurface(surfaceId: number, initialData: SurfaceData): void {
+    if (surfaceId === null || surfaceId === undefined || typeof surfaceId !== 'number') {
       console.error('SurfaceManager: invalid surfaceId', surfaceId);
       return;
     }
@@ -96,15 +96,15 @@ export class SurfaceManager {
     }
   }
 
-  static getSurface(surfaceId: string): SurfaceData | null {
-    if (!surfaceId || typeof surfaceId !== 'string') {
+  static getSurface(surfaceId: number): SurfaceData | null {
+    if (surfaceId === null || surfaceId === undefined || typeof surfaceId !== 'number') {
       return null;
     }
     return SurfaceManager.surfaces.get(surfaceId) || null;
   }
 
-  static resetSurface(surfaceId: string, dataModel: Record<string, A2UIValueType> = {}): void {
-    if (!surfaceId || typeof surfaceId !== 'string') {
+  static resetSurface(surfaceId: number, dataModel: Record<string, A2UIValueType> = {}): void {
+    if (surfaceId === null || surfaceId === undefined || typeof surfaceId !== 'number') {
       console.error('SurfaceManager: invalid surfaceId', surfaceId);
       return;
     }
@@ -123,8 +123,8 @@ export class SurfaceManager {
     surface.lastUpdate = Date.now();
   }
 
-  static replaceSurface(surfaceId: string, surfaceData: SurfaceData): void {
-    if (!surfaceId || typeof surfaceId !== 'string') {
+  static replaceSurface(surfaceId: number, surfaceData: SurfaceData): void {
+    if (surfaceId === null || surfaceId === undefined || typeof surfaceId !== 'number') {
       console.error('SurfaceManager: invalid surfaceId', surfaceId);
       return;
     }
@@ -157,7 +157,7 @@ export class SurfaceManager {
     }
   }
 
-  static getRootComponentIds(surfaceId: string): string[] {
+  static getRootComponentIds(surfaceId: number): string[] {
     const surface = SurfaceManager.getSurface(surfaceId);
     if (!surface?.rootComponentIds) {
       return [];
@@ -165,8 +165,8 @@ export class SurfaceManager {
     return [...surface.rootComponentIds];
   }
 
-  static getComponentById(surfaceId: string, componentId: string): A2UIV09Component | null {
-    if (!surfaceId || typeof surfaceId !== 'string') {
+  static getComponentById(surfaceId: number, componentId: string): A2UIV09Component | null {
+    if (surfaceId === null || surfaceId === undefined || typeof surfaceId !== 'number') {
       return null;
     }
     if (!componentId || typeof componentId !== 'string') {
@@ -183,7 +183,7 @@ export class SurfaceManager {
     return componentType.toLowerCase();
   }
 
-  static getComponentProps(surfaceId: string, component: A2UIV09Component): Record<string, A2UIValueType> {
+  static getComponentProps(surfaceId: number, component: A2UIV09Component): Record<string, A2UIValueType> {
     const props = SurfaceManager.buildRawProps(component);
     const typedProps = props as ComponentProps;
     const type = SurfaceManager.normalizeComponentType(component.component ?? component.type ?? '');
@@ -277,8 +277,8 @@ export class SurfaceManager {
     }
   }
 
-  static onStreamProgress(surfaceId: string, callback: StreamProgressCallback): void {
-    if (!surfaceId || typeof surfaceId !== 'string') {
+  static onStreamProgress(surfaceId: number, callback: StreamProgressCallback): void {
+    if (surfaceId === null || surfaceId === undefined || typeof surfaceId !== 'number') {
       console.error('SurfaceManager: invalid surfaceId', surfaceId);
       return;
     }
@@ -292,8 +292,8 @@ export class SurfaceManager {
     SurfaceManager.streamProgressCallbacks.get(surfaceId)!.push(callback);
   }
 
-  static removeStreamProgressCallback(surfaceId: string, callback: StreamProgressCallback): void {
-    if (!surfaceId || typeof surfaceId !== 'string') {
+  static removeStreamProgressCallback(surfaceId: number, callback: StreamProgressCallback): void {
+    if (surfaceId === null || surfaceId === undefined || typeof surfaceId !== 'number') {
       return;
     }
     const callbacks = SurfaceManager.streamProgressCallbacks.get(surfaceId);
@@ -305,11 +305,11 @@ export class SurfaceManager {
     }
   }
 
-  static isStreamingActive(surfaceId: string): boolean {
+  static isStreamingActive(surfaceId: number): boolean {
     return SurfaceManager.streamingActive.get(surfaceId) ?? false;
   }
 
-  static completeStreaming(surfaceId: string): void {
+  static completeStreaming(surfaceId: number): void {
     SurfaceManager.streamingActive.set(surfaceId, false);
     SurfaceManager.notifyStreamProgress({
       surfaceId,
@@ -327,9 +327,17 @@ export class SurfaceManager {
 
     try {
       if (isCreateSurface(message)) {
-        const surfaceId = SurfaceManager.defaultSurfaceId;
+        const surfaceId = message.createSurface.surfaceId ?? SurfaceManager.defaultSurfaceId;
         SurfaceManager.ensureDefaultSurface();
         SurfaceManager.lastSurfaceIdFromStream = surfaceId;
+        if (!SurfaceManager.getSurface(surfaceId)) {
+          SurfaceManager.createSurface(surfaceId, {
+            id: surfaceId,
+            components: [],
+            dataModel: {},
+            lastUpdate: Date.now()
+          });
+        }
         if (message.createSurface.components && message.createSurface.components.length > 0) {
           SurfaceManager.applyComponents(surfaceId, message.createSurface.components);
           SurfaceManager.attachParentChildren(surfaceId, message.createSurface.components);
@@ -338,12 +346,21 @@ export class SurfaceManager {
       }
 
       if (isUpdateComponents(message)) {
-        const surfaceId = SurfaceManager.defaultSurfaceId;
-        if (!surfaceId) {
+        const surfaceId = message.updateComponents.surfaceId
+          ?? SurfaceManager.lastSurfaceIdFromStream
+          ?? SurfaceManager.defaultSurfaceId;
+        if (surfaceId === null || surfaceId === undefined) {
           console.error('SurfaceManager: updateComponents missing surfaceId');
           return false;
         }
-        SurfaceManager.ensureDefaultSurface();
+        if (!SurfaceManager.getSurface(surfaceId)) {
+          SurfaceManager.createSurface(surfaceId, {
+            id: surfaceId,
+            components: [],
+            dataModel: {},
+            lastUpdate: Date.now()
+          });
+        }
         SurfaceManager.lastSurfaceIdFromStream = surfaceId;
         const components = message.updateComponents.components;
         SurfaceManager.streamingActive.set(surfaceId, true);
@@ -377,7 +394,7 @@ export class SurfaceManager {
       }
 
       if (isUpdateDataModel(message)) {
-        const surfaceId = SurfaceManager.defaultSurfaceId;
+        const surfaceId = message.updateDataModel.surfaceId ?? SurfaceManager.defaultSurfaceId;
         const updates = message.updateDataModel.updates;
 
         const dataMap: Record<string, A2UIValueType> = {};
@@ -385,12 +402,19 @@ export class SurfaceManager {
           dataMap[update.path] = update.value as A2UIValueType;
         }
 
-        SurfaceManager.ensureDefaultSurface();
+        if (!SurfaceManager.getSurface(surfaceId)) {
+          SurfaceManager.createSurface(surfaceId, {
+            id: surfaceId,
+            components: [],
+            dataModel: {},
+            lastUpdate: Date.now()
+          });
+        }
         return SurfaceManager.updateSurfaceData(surfaceId, dataMap);
       }
 
       if (isDeleteSurface(message)) {
-        const surfaceId = SurfaceManager.defaultSurfaceId;
+        const surfaceId = message.deleteSurface.surfaceId ?? SurfaceManager.defaultSurfaceId;
         SurfaceManager.componentBuffers.delete(surfaceId);
         SurfaceManager.streamingActive.delete(surfaceId);
         SurfaceManager.streamProgressCallbacks.delete(surfaceId);
@@ -415,8 +439,15 @@ export class SurfaceManager {
       return false;
     }
 
-    SurfaceManager.ensureDefaultSurface();
-    const surfaceId = SurfaceManager.defaultSurfaceId;
+    const surfaceId = message.surfaceId ?? SurfaceManager.defaultSurfaceId;
+    if (!SurfaceManager.getSurface(surfaceId)) {
+      SurfaceManager.createSurface(surfaceId, {
+        id: surfaceId,
+        components: [],
+        dataModel: {},
+        lastUpdate: Date.now()
+      });
+    }
 
     const updated = SurfaceManager.applySimpleUpdate(surfaceId, message, message.children);
     if (updated) {
@@ -431,7 +462,7 @@ export class SurfaceManager {
     return updated;
   }
 
-  private static ensureComponentIndex(surfaceId: string): void {
+  private static ensureComponentIndex(surfaceId: number): void {
     if (!SurfaceManager.componentMaps.has(surfaceId)) {
       SurfaceManager.componentMaps.set(surfaceId, new Map());
     }
@@ -440,7 +471,7 @@ export class SurfaceManager {
     }
   }
 
-  private static applyComponents(surfaceId: string, components: A2UIV09Component[]): void {
+  private static applyComponents(surfaceId: number, components: A2UIV09Component[]): void {
     SurfaceManager.ensureComponentIndex(surfaceId);
     const componentMap = SurfaceManager.componentMaps.get(surfaceId)!;
     const order = SurfaceManager.componentOrder.get(surfaceId)!;
@@ -465,7 +496,7 @@ export class SurfaceManager {
   }
 
   private static applySimpleUpdate(
-    surfaceId: string,
+    surfaceId: number,
     node: SimpleMessage,
     children?: string[]
   ): boolean {
@@ -584,7 +615,7 @@ export class SurfaceManager {
     return props;
   }
 
-  private static attachParentChildren(surfaceId: string, components: A2UIV09Component[]): void {
+  private static attachParentChildren(surfaceId: number, components: A2UIV09Component[]): void {
     const componentMap = SurfaceManager.componentMaps.get(surfaceId);
     if (!componentMap) {
       return;
@@ -678,8 +709,8 @@ export class SurfaceManager {
     }
   }
 
-  private static updateSurfaceData(surfaceId: string, data: Record<string, A2UIValueType>): boolean {
-    if (!surfaceId || typeof surfaceId !== 'string') {
+  private static updateSurfaceData(surfaceId: number, data: Record<string, A2UIValueType>): boolean {
+    if (surfaceId === null || surfaceId === undefined || typeof surfaceId !== 'number') {
       console.error('SurfaceManager: invalid surfaceId', surfaceId);
       return false;
     }
@@ -704,7 +735,7 @@ export class SurfaceManager {
     return true;
   }
 
-  private static removeSurface(surfaceId: string): boolean {
+  private static removeSurface(surfaceId: number): boolean {
     if (!SurfaceManager.surfaces.has(surfaceId)) {
       return false;
     }

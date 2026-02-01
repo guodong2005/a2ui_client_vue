@@ -6,6 +6,7 @@ interface SendStreamingOptions {
   method?: 'POST' | 'GET';
   headers?: Record<string, string>;
   body?: unknown;
+  surfaceId?: number;
   stream: A2UITransportStream;
   signal?: AbortSignal;
 }
@@ -14,11 +15,11 @@ interface ProgressState {
   receivedComponents: number;
 }
 
-const progressBySurface = new Map<string, ProgressState>();
+const progressBySurface = new Map<number, ProgressState>();
 
 export async function sendStreamingRequest(options: SendStreamingOptions): Promise<void> {
-  const { url, method = 'POST', headers = {}, body, stream, signal } = options;
-  const surfaceId = SurfaceManager.defaultSurfaceId;
+  const { url, method = 'POST', headers = {}, body, stream, signal, surfaceId } = options;
+  const activeSurfaceId = surfaceId ?? SurfaceManager.defaultSurfaceId;
 
   try {
     const response = await fetch(url, {
@@ -64,17 +65,20 @@ export async function sendStreamingRequest(options: SendStreamingOptions): Promi
           continue;
         }
 
+        if (message.surfaceId === undefined || message.surfaceId === null) {
+          message.surfaceId = activeSurfaceId;
+        }
         SurfaceManager.processSimpleMessage(message);
-        const progress = updateProgress(surfaceId);
+        const progress = updateProgress(activeSurfaceId);
         stream.onMessage?.(message, progress);
       }
     }
 
-    SurfaceManager.completeStreaming(surfaceId);
-    progressBySurface.delete(surfaceId);
-    stream.onComplete?.(surfaceId);
+    SurfaceManager.completeStreaming(activeSurfaceId);
+    progressBySurface.delete(activeSurfaceId);
+    stream.onComplete?.(activeSurfaceId);
   } catch (error) {
-    progressBySurface.delete(surfaceId);
+    progressBySurface.delete(activeSurfaceId);
     stream.onError?.(error as Error);
   }
 }
@@ -100,7 +104,7 @@ function safeParseMessage(line: string): SimpleMessage | null {
   }
 }
 
-function updateProgress(surfaceId: string): StreamProgress {
+function updateProgress(surfaceId: number): StreamProgress {
   let progress = progressBySurface.get(surfaceId);
   if (!progress) {
     progress = { receivedComponents: 0 };

@@ -11,7 +11,7 @@ export const A2UIComponent = defineComponent({
       required: true
     },
     surfaceId: {
-      type: String,
+      type: Number,
       required: true
     },
     dataBindingContext: {
@@ -45,7 +45,7 @@ export const A2UIComponent = defineComponent({
   methods: {
     refreshComponent() {
       const { surfaceId, componentId } = this.$props;
-      if (!surfaceId || typeof surfaceId !== 'string') {
+      if (surfaceId === null || surfaceId === undefined || typeof surfaceId !== 'number') {
         this.componentMissing = true;
         this.componentType = '';
         this.componentData = {};

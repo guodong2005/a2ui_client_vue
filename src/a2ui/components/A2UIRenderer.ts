@@ -7,7 +7,7 @@ export const A2UIRenderer = defineComponent({
   name: 'A2UIRenderer',
   props: {
     surfaceId: {
-      type: String,
+      type: Number,
       required: true
     },
     initialData: {

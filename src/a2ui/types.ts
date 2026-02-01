@@ -8,6 +8,7 @@ export type A2UIValueType =
   | Record<string, A2UIValueType>;
 
 export interface SimpleUpdateMessage {
+  surfaceId?: number;
   id: string;
   type: string;
   props?: Record<string, A2UIValueType>;
@@ -39,7 +40,7 @@ export interface A2UIV09Component {
 
 export interface CreateSurfaceMessage {
   createSurface: {
-    surfaceId: string;
+    surfaceId: number;
     catalogId: string;
     components?: A2UIV09Component[];
   };
@@ -47,7 +48,7 @@ export interface CreateSurfaceMessage {
 
 export interface UpdateComponentsMessage {
   updateComponents: {
-    surfaceId?: string;
+    surfaceId?: number;
     components: A2UIV09Component[];
   };
 }
@@ -61,7 +62,7 @@ export interface DataUpdate {
 
 export interface UpdateDataModelMessage {
   updateDataModel: {
-    surfaceId: string;
+    surfaceId: number;
     actorId: string;
     updates: DataUpdate[];
     versions: Record<string, string>;
@@ -70,13 +71,13 @@ export interface UpdateDataModelMessage {
 
 export interface DeleteSurfaceMessage {
   deleteSurface: {
-    surfaceId: string;
+    surfaceId: number;
   };
 }
 
 export interface WatchDataModelMessage {
   watchDataModel: {
-    surfaceId: string;
+    surfaceId: number;
     configurations: Array<{
       path: string;
       mode: 'onAction' | 'onChanged';
@@ -95,21 +96,21 @@ export type A2UIV09ServerMessage =
 export interface ClientErrorMessage {
   error: {
     code: string;
-    surfaceId: string;
+    surfaceId: number;
     path: string;
     message: string;
   };
 }
 
 export interface StreamProgress {
-  surfaceId: string;
+  surfaceId: number;
   totalComponents: number;
   receivedComponents: number;
   isComplete: boolean;
 }
 
 export interface SurfaceData {
-  id?: string;
+  id?: number;
   components?: A2UIV09Component[];
   rootComponentIds?: string[];
   dataModel?: Record<string, A2UIValueType>;
@@ -123,6 +124,6 @@ export interface DataBindingContext {
 
 export interface A2UITransportStream {
   onMessage?: (message: SimpleMessage, progress: StreamProgress) => void;
-  onComplete?: (surfaceId: string) => void;
+  onComplete?: (surfaceId: number) => void;
   onError?: (error: Error) => void;
 }

@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, toRaw, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import {
   A2UIRenderer,
   registerDefaultComponents,
   simulateStreamingFromJsonl,
   SurfaceManager
 } from './a2ui';
-import type { A2UIV09Component, A2UIValueType, SimpleMessage, SurfaceData } from './a2ui';
+import type { A2UIV09Component, A2UIValueType, SimpleMessage } from './a2ui';
 
-const surfaceId = SurfaceManager.defaultSurfaceId;
+const rootSurfaceId = SurfaceManager.defaultSurfaceId;
+const currentSurfaceId = ref<number>(rootSurfaceId);
+const surfaceCounter = ref(rootSurfaceId + 1);
+const rootPath = '/root';
+const currentPath = ref(rootPath);
 const gapSeconds = ref(0.6);
 const panel = ref<'mock' | 'components' | 'shots' | 'debug'>('debug');
 const mockFile = ref('/mock_data.jsonl');
@@ -16,17 +20,60 @@ const streamStatus = ref<'idle' | 'streaming' | 'complete' | 'error'>('idle');
 const debugEndpoint = ref('http://localhost:8000/chat');
 const debugToken = ref('');
 const onlinePrompt = ref('');
-const onlineStatus = ref<'idle' | 'streaming' | 'complete' | 'error'>('idle');
-const onlineElapsedMs = ref<number | null>(null);
-const onlineError = ref('');
-const onlineUsage = ref<OnlineUsage | null>(null);
 const onlineSessionId = ref<string>(createSessionId());
-const onlineJsonlLog = ref<string[]>([]);
 const streamToken = ref(0);
 const rendererKey = ref(0);
-const surfaceStack = ref<SurfaceData[]>([]);
-const canGoBack = computed(() => surfaceStack.value.length > 0);
-const onlineAbortController = ref<AbortController | null>(null);
+
+interface SurfaceNode {
+  id: number;
+  parentId: number | null;
+  children: number[];
+}
+
+interface SurfaceRuntimeState {
+  status: 'idle' | 'streaming' | 'complete' | 'error';
+  elapsedMs: number | null;
+  error: string;
+  usage: OnlineUsage | null;
+  jsonlLog: string[];
+  abortController: AbortController | null;
+}
+
+const surfaceNodes = ref<Record<number, SurfaceNode>>({
+  [rootSurfaceId]: { id: rootSurfaceId, parentId: null, children: [] }
+});
+const surfaceRuntime = ref<Record<number, SurfaceRuntimeState>>({});
+const surfacePathById = ref<Record<number, string>>({
+  [rootSurfaceId]: rootPath
+});
+const surfaceIdByPath = ref<Record<string, number>>({
+  [rootPath]: rootSurfaceId
+});
+
+const ensureSurfaceRuntime = (surfaceId: number): SurfaceRuntimeState => {
+  if (!surfaceRuntime.value[surfaceId]) {
+    surfaceRuntime.value[surfaceId] = {
+      status: 'idle',
+      elapsedMs: null,
+      error: '',
+      usage: null,
+      jsonlLog: [],
+      abortController: null
+    };
+  }
+  return surfaceRuntime.value[surfaceId];
+};
+
+const currentRuntime = computed(() => ensureSurfaceRuntime(currentSurfaceId.value));
+const currentOnlineStatus = computed(() => currentRuntime.value.status);
+const currentOnlineElapsedMs = computed(() => currentRuntime.value.elapsedMs);
+const currentOnlineUsage = computed(() => currentRuntime.value.usage);
+const currentOnlineError = computed(() => currentRuntime.value.error);
+const currentOnlineJsonlLog = computed(() => currentRuntime.value.jsonlLog);
+const canGoBack = computed(() => {
+  const node = surfaceNodes.value[currentSurfaceId.value];
+  return node?.parentId !== null && node?.parentId !== undefined;
+});
 
 interface OnlineUsage {
   completionTokens?: number;
@@ -43,86 +90,87 @@ function createSessionId(): string {
   return `session_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-const resetOnlineState = () => {
-  onlinePrompt.value = '';
-  onlineStatus.value = 'idle';
-  onlineElapsedMs.value = null;
-  onlineError.value = '';
-  onlineUsage.value = null;
-  onlineJsonlLog.value = [];
-};
+function createSurfaceId(): number {
+  const nextId = surfaceCounter.value;
+  surfaceCounter.value += 1;
+  return nextId;
+}
 
-const resetOnlineRequestState = () => {
-  onlineStatus.value = 'streaming';
-  onlineError.value = '';
-  onlineElapsedMs.value = null;
-  onlineUsage.value = null;
-  onlineJsonlLog.value = [];
-};
-
-const abortOnlineRequest = () => {
-  const controller = onlineAbortController.value;
-  if (controller) {
-    controller.abort();
-    onlineAbortController.value = null;
+const ensureSurfaceNode = (surfaceId: number): SurfaceNode => {
+  if (!surfaceNodes.value[surfaceId]) {
+    surfaceNodes.value[surfaceId] = { id: surfaceId, parentId: null, children: [] };
   }
-  if (onlineStatus.value === 'streaming') {
-    onlineStatus.value = 'idle';
+  return surfaceNodes.value[surfaceId];
+};
+
+const ensureSurfaceInManager = (surfaceId: number): void => {
+  if (!SurfaceManager.getSurface(surfaceId)) {
+    SurfaceManager.createSurface(surfaceId, {
+      id: surfaceId,
+      components: [],
+      dataModel: {},
+      lastUpdate: Date.now()
+    });
   }
 };
 
-const sanitizeForClone = (value: unknown, seen: WeakMap<object, unknown>): unknown => {
-  if (!value || typeof value !== 'object') {
-    return value;
+const resetSurfaceForStream = (surfaceId: number): void => {
+  ensureSurfaceInManager(surfaceId);
+  SurfaceManager.resetSurface(surfaceId, {});
+  if (surfaceId === currentSurfaceId.value) {
+    rendererKey.value += 1;
   }
-  const raw = toRaw(value as object) as Record<string, unknown>;
-  const existing = seen.get(raw as object);
-  if (existing) {
-    return existing;
-  }
-  const output: Record<string, unknown> | unknown[] = Array.isArray(raw) ? [] : {};
-  seen.set(raw as object, output);
-  for (const [key, val] of Object.entries(raw)) {
-    if (typeof val === 'function') {
-      continue;
-    }
-    const cleaned = sanitizeForClone(val, seen);
-    if (cleaned !== undefined) {
-      (output as Record<string, unknown>)[key] = cleaned;
-    }
-  }
-  return output;
 };
 
-const cloneSurfaceData = (surface: SurfaceData): SurfaceData => {
-  return sanitizeForClone(surface, new WeakMap()) as SurfaceData;
+const createChildSurface = (parentId: number, path: string): number => {
+  const newId = createSurfaceId();
+  const parentNode = ensureSurfaceNode(parentId);
+  parentNode.children.push(newId);
+  surfaceNodes.value[newId] = { id: newId, parentId, children: [] };
+  surfacePathById.value[newId] = path;
+  surfaceIdByPath.value[path] = newId;
+  ensureSurfaceRuntime(newId);
+  ensureSurfaceInManager(newId);
+  return newId;
 };
 
-const pushSurfaceSnapshot = (): void => {
+const moveToSurface = (surfaceId: number): void => {
+  currentSurfaceId.value = surfaceId;
+  const path = surfacePathById.value[surfaceId];
+  if (path) {
+    currentPath.value = path;
+  }
+  rendererKey.value += 1;
+};
+
+const isSurfaceEmpty = (surfaceId: number): boolean => {
   const surface = SurfaceManager.getSurface(surfaceId);
+  const runtime = surfaceRuntime.value[surfaceId];
   if (!surface) {
-    return;
+    return !(runtime && runtime.status === 'streaming');
   }
   const hasComponents = Array.isArray(surface.components) && surface.components.length > 0;
   const hasData = surface.dataModel && Object.keys(surface.dataModel).length > 0;
-  if (!hasComponents && !hasData) {
-    return;
-  }
-  surfaceStack.value.push(cloneSurfaceData(surface));
+  const isStreaming = SurfaceManager.isStreamingActive(surfaceId);
+  return !hasComponents && !hasData && !isStreaming && runtime?.status !== 'streaming';
 };
 
-const resetSurfaceForStream = (): void => {
-  SurfaceManager.resetSurface(surfaceId, {});
-  rendererKey.value += 1;
+const startSurfaceRuntime = (surfaceId: number): void => {
+  const runtime = ensureSurfaceRuntime(surfaceId);
+  runtime.status = 'streaming';
+  runtime.error = '';
+  runtime.elapsedMs = null;
+  runtime.usage = null;
+  runtime.jsonlLog = [];
 };
 
-const restorePreviousSurface = (): void => {
-  const previous = surfaceStack.value.pop();
-  if (!previous) {
-    return;
-  }
-  SurfaceManager.replaceSurface(surfaceId, previous);
-  rendererKey.value += 1;
+const resetSurfaceRuntime = (surfaceId: number): void => {
+  const runtime = ensureSurfaceRuntime(surfaceId);
+  runtime.status = 'idle';
+  runtime.error = '';
+  runtime.elapsedMs = null;
+  runtime.usage = null;
+  runtime.jsonlLog = [];
 };
 
 const buildDemoComponents = (): A2UIV09Component[] => {
@@ -194,13 +242,22 @@ const buildMockDetailComponents = (label: string): A2UIV09Component[] => {
 
 const showMockDetail = (label: string): void => {
   const components = buildMockDetailComponents(label);
-  SurfaceManager.createSurface(surfaceId, { id: surfaceId, components });
-  rendererKey.value += 1;
+  const nextPath = `${currentPath.value}/${label}`;
+  const existing = surfaceIdByPath.value[nextPath];
+  if (existing !== undefined) {
+    moveToSurface(existing);
+    return;
+  }
+  const childSurfaceId = createChildSurface(currentSurfaceId.value, nextPath);
+  SurfaceManager.createSurface(childSurfaceId, { id: childSurfaceId, components });
+  moveToSurface(childSurfaceId);
 };
 
 const showDemo = () => {
   const components = buildDemoComponents();
-  SurfaceManager.createSurface(surfaceId, { id: surfaceId, components });
+  const targetSurfaceId = currentSurfaceId.value;
+  resetSurfaceForStream(targetSurfaceId);
+  SurfaceManager.createSurface(targetSurfaceId, { id: targetSurfaceId, components });
   rendererKey.value += 1;
 };
 
@@ -208,11 +265,12 @@ const startStream = () => {
   streamToken.value += 1;
   const token = streamToken.value;
   streamStatus.value = 'streaming';
-  rendererKey.value += 1;
-  SurfaceManager.createSurface(surfaceId, { id: surfaceId, components: [] });
+  const targetSurfaceId = currentSurfaceId.value;
+  resetSurfaceForStream(targetSurfaceId);
   simulateStreamingFromJsonl({
     url: mockFile.value,
     gapSeconds: gapSeconds.value,
+    surfaceId: targetSurfaceId,
     shouldContinue: () => panel.value === 'mock' && token === streamToken.value,
     stream: {
       onMessage: () => {
@@ -239,25 +297,36 @@ const startStream = () => {
   });
 };
 
-const sendOnlinePrompt = async (prompt: string, options?: { pushStack?: boolean }): Promise<void> => {
-  if (onlineStatus.value === 'streaming') {
-    abortOnlineRequest();
-  }
+const sendOnlinePrompt = async (
+  prompt: string,
+  options?: { surfaceId?: number; createChild?: boolean; path?: string; forceRefresh?: boolean }
+): Promise<void> => {
   const trimmed = prompt.trim();
   if (!trimmed) {
     return;
   }
+  const baseSurfaceId = options?.surfaceId ?? currentSurfaceId.value;
+  const nextPath = options?.path ?? currentPath.value;
+  const existing = surfaceIdByPath.value[nextPath];
+  const shouldCreateChild = options?.createChild ?? !isSurfaceEmpty(baseSurfaceId);
+  const targetSurfaceId = existing !== undefined
+    ? existing
+    : shouldCreateChild
+      ? createChildSurface(baseSurfaceId, nextPath)
+      : baseSurfaceId;
 
-  if (options?.pushStack !== false) {
-    pushSurfaceSnapshot();
+  moveToSurface(targetSurfaceId);
+  if (existing !== undefined && !options?.forceRefresh) {
+    return;
   }
-  resetSurfaceForStream();
-  resetOnlineRequestState();
+  resetSurfaceForStream(targetSurfaceId);
+  startSurfaceRuntime(targetSurfaceId);
 
   const startTime = performance.now();
   const endpoint = debugEndpoint.value.trim() || 'http://localhost:8000/chat';
   const controller = new AbortController();
-  onlineAbortController.value = controller;
+  const runtime = ensureSurfaceRuntime(targetSurfaceId);
+  runtime.abortController = controller;
 
   try {
     const response = await fetch(endpoint, {
@@ -270,6 +339,7 @@ const sendOnlinePrompt = async (prompt: string, options?: { pushStack?: boolean 
       },
       body: JSON.stringify({
         session_id: onlineSessionId.value,
+        surface_id: targetSurfaceId,
         user_prompt: trimmed,
         stream: true
       })
@@ -279,38 +349,37 @@ const sendOnlinePrompt = async (prompt: string, options?: { pushStack?: boolean 
       throw new Error(`Online debug request failed: ${response.status}`);
     }
 
-    const handledCount = await handleStreamingResponse(response);
+    const handledCount = await handleStreamingResponse(targetSurfaceId, response);
 
     if (handledCount === 0) {
       throw new Error('Online debug response did not contain A2UI messages.');
     }
 
-    onlineStatus.value = 'complete';
-    rendererKey.value += 1;
+    runtime.status = 'complete';
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      onlineStatus.value = 'idle';
+      runtime.status = 'idle';
       return;
     }
-    onlineStatus.value = 'error';
-    onlineError.value = error instanceof Error ? error.message : String(error);
+    runtime.status = 'error';
+    runtime.error = error instanceof Error ? error.message : String(error);
     console.error(error);
   } finally {
-    if (onlineAbortController.value === controller) {
-      onlineAbortController.value = null;
+    if (runtime.abortController === controller) {
+      runtime.abortController = null;
     }
-    onlineElapsedMs.value = Math.round(performance.now() - startTime);
+    runtime.elapsedMs = Math.round(performance.now() - startTime);
   }
 };
 
 const sendOnlineRequest = async () => {
-  await sendOnlinePrompt(onlinePrompt.value);
+  await sendOnlinePrompt(onlinePrompt.value, { path: currentPath.value, forceRefresh: true });
 };
 
-const handleStreamingResponse = async (response: Response): Promise<number> => {
+const handleStreamingResponse = async (surfaceId: number, response: Response): Promise<number> => {
   if (!response.body) {
     const text = await response.text();
-    return handleOnlinePayload(text);
+    return handleOnlinePayload(surfaceId, text);
   }
 
   const reader = response.body.getReader();
@@ -344,8 +413,8 @@ const handleStreamingResponse = async (response: Response): Promise<number> => {
           const payload = sseDataBuffer.join('\n');
           sseDataBuffer = [];
           if (payload && payload !== '[DONE]') {
-            handled += handleSsePayload(payload, (chunk) => {
-              return processOnlineTextChunk(chunk, () => jsonlBuffer, (next) => {
+            handled += handleSsePayload(surfaceId, payload, (chunk) => {
+              return processOnlineTextChunk(surfaceId, chunk, () => jsonlBuffer, (next) => {
                 jsonlBuffer = next;
               });
             });
@@ -357,53 +426,58 @@ const handleStreamingResponse = async (response: Response): Promise<number> => {
       if (!trimmedLine) {
         continue;
       }
-      recordOnlineLine(trimmedLine);
-      handled += handleOnlinePayload(trimmedLine);
+      recordOnlineLine(surfaceId, trimmedLine);
+      handled += handleOnlinePayload(surfaceId, trimmedLine);
     }
   }
 
   if (sseActive && sseDataBuffer.length > 0) {
     const payload = sseDataBuffer.join('\n');
     if (payload && payload !== '[DONE]') {
-      handled += handleSsePayload(payload, (chunk) => {
-        return processOnlineTextChunk(chunk, () => jsonlBuffer, (next) => {
+      handled += handleSsePayload(surfaceId, payload, (chunk) => {
+        return processOnlineTextChunk(surfaceId, chunk, () => jsonlBuffer, (next) => {
           jsonlBuffer = next;
         });
       });
     }
   } else if (!sseActive && buffer.trim().length > 0) {
-    handled += processOnlineTextChunk(buffer, () => jsonlBuffer, (next) => {
+    handled += processOnlineTextChunk(surfaceId, buffer, () => jsonlBuffer, (next) => {
       jsonlBuffer = next;
     });
   }
 
   if (jsonlBuffer.trim().length > 0) {
-    handled += handleOnlinePayload(jsonlBuffer);
+    handled += handleOnlinePayload(surfaceId, jsonlBuffer);
     jsonlBuffer = '';
   }
 
   return handled;
 };
 
-const handleSsePayload = (payload: string, onTextChunk: (chunk: string) => number): number => {
+const handleSsePayload = (
+  surfaceId: number,
+  payload: string,
+  onTextChunk: (chunk: string) => number
+): number => {
   const parsed = tryParseJson(payload);
   if (parsed !== null && parsed && typeof parsed === 'object') {
     const typedPayload = parsed as Record<string, unknown>;
     const usage = extractUsage(typedPayload);
     if (usage) {
-      onlineUsage.value = usage;
+      ensureSurfaceRuntime(surfaceId).usage = usage;
     }
     const streamingText = extractStreamingContent(typedPayload);
     if (streamingText) {
       return onTextChunk(streamingText);
     }
-    return handleParsedPayload(parsed);
+    return handleParsedPayload(surfaceId, parsed);
   }
 
   return onTextChunk(payload);
 };
 
 const processOnlineTextChunk = (
+  surfaceId: number,
   chunk: string,
   getBuffer: () => string,
   setBuffer: (next: string) => void
@@ -417,13 +491,13 @@ const processOnlineTextChunk = (
     if (!trimmed) {
       continue;
     }
-    recordOnlineLine(trimmed);
-    handled += handleOnlinePayload(trimmed);
+    recordOnlineLine(surfaceId, trimmed);
+    handled += handleOnlinePayload(surfaceId, trimmed);
   }
   return handled;
 };
 
-const handleOnlinePayload = (rawText: string): number => {
+const handleOnlinePayload = (surfaceId: number, rawText: string): number => {
   const trimmed = rawText.trim();
   if (!trimmed) {
     return 0;
@@ -431,10 +505,10 @@ const handleOnlinePayload = (rawText: string): number => {
 
   const parsed = tryParseJson(trimmed);
   if (parsed !== null) {
-    return handleParsedPayload(parsed);
+    return handleParsedPayload(surfaceId, parsed);
   }
 
-  return handleJsonlPayload(trimmed);
+  return handleJsonlPayload(surfaceId, trimmed);
 };
 
 const tryParseJson = (text: string): unknown | null => {
@@ -445,36 +519,39 @@ const tryParseJson = (text: string): unknown | null => {
   }
 };
 
-const handleParsedPayload = (payload: unknown): number => {
+const handleParsedPayload = (surfaceId: number, payload: unknown): number => {
   if (Array.isArray(payload)) {
-    return handleMessageArray(payload);
+    return handleMessageArray(surfaceId, payload);
   }
 
   if (payload && typeof payload === 'object') {
     const typedPayload = payload as Record<string, unknown>;
     const usage = extractUsage(typedPayload);
     if (usage) {
-      onlineUsage.value = usage;
+      ensureSurfaceRuntime(surfaceId).usage = usage;
     }
     const contentFromChoices = extractContentFromChoices(typedPayload);
     if (contentFromChoices) {
-      return handleOnlinePayload(contentFromChoices);
+      return handleOnlinePayload(surfaceId, contentFromChoices);
     }
     if (Array.isArray(typedPayload.messages)) {
-      return handleMessageArray(typedPayload.messages);
+      return handleMessageArray(surfaceId, typedPayload.messages);
     }
     if (Array.isArray(typedPayload.a2ui)) {
-      return handleMessageArray(typedPayload.a2ui);
+      return handleMessageArray(surfaceId, typedPayload.a2ui);
     }
     if (typeof typedPayload.jsonl === 'string') {
-      return handleJsonlPayload(typedPayload.jsonl);
+      return handleJsonlPayload(surfaceId, typedPayload.jsonl);
     }
     if (typeof typedPayload.data === 'string') {
-      return handleJsonlPayload(typedPayload.data);
+      return handleJsonlPayload(surfaceId, typedPayload.data);
     }
     if (isSimpleMessage(payload)) {
+      if (payload.surfaceId === undefined || payload.surfaceId === null) {
+        payload.surfaceId = surfaceId;
+      }
       const handled = SurfaceManager.processSimpleMessage(payload);
-      if (handled) {
+      if (handled && payload.surfaceId === currentSurfaceId.value) {
         rendererKey.value += 1;
       }
       return handled ? 1 : 0;
@@ -550,10 +627,13 @@ const extractStreamingContent = (payload: Record<string, unknown>): string | nul
   return extractContentFromChoices(payload);
 };
 
-const handleMessageArray = (messages: unknown[]): number => {
+const handleMessageArray = (surfaceId: number, messages: unknown[]): number => {
   let handled = 0;
   for (const entry of messages) {
     if (isSimpleMessage(entry)) {
+      if (entry.surfaceId === undefined || entry.surfaceId === null) {
+        entry.surfaceId = surfaceId;
+      }
       if (SurfaceManager.processSimpleMessage(entry)) {
         handled += 1;
       }
@@ -562,39 +642,45 @@ const handleMessageArray = (messages: unknown[]): number => {
     if (typeof entry === 'string') {
       const parsed = tryParseJson(entry);
       if (parsed && isSimpleMessage(parsed)) {
+        if (parsed.surfaceId === undefined || parsed.surfaceId === null) {
+          parsed.surfaceId = surfaceId;
+        }
         if (SurfaceManager.processSimpleMessage(parsed)) {
           handled += 1;
         }
       }
     }
   }
-  if (handled > 0) {
+  if (handled > 0 && surfaceId === currentSurfaceId.value) {
     rendererKey.value += handled;
   }
   return handled;
 };
 
-const handleJsonlPayload = (jsonlText: string): number => {
+const handleJsonlPayload = (surfaceId: number, jsonlText: string): number => {
   const lines = jsonlText.split(/\r?\n/).filter((line) => line.trim().length > 0);
   let handled = 0;
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
-    recordOnlineLine(trimmed);
+    recordOnlineLine(surfaceId, trimmed);
     const message = tryParseJson(trimmed);
     if (message && isSimpleMessage(message)) {
+      if (message.surfaceId === undefined || message.surfaceId === null) {
+        message.surfaceId = surfaceId;
+      }
       if (SurfaceManager.processSimpleMessage(message)) {
         handled += 1;
       }
     }
   }
-  if (handled > 0) {
+  if (handled > 0 && surfaceId === currentSurfaceId.value) {
     rendererKey.value += handled;
   }
   return handled;
 };
 
-const recordOnlineLine = (line: string): void => {
-  onlineJsonlLog.value.push(line);
+const recordOnlineLine = (surfaceId: number, line: string): void => {
+  ensureSurfaceRuntime(surfaceId).jsonlLog.push(line);
 };
 
 const isSimpleMessage = (message: unknown): message is SimpleMessage => {
@@ -606,6 +692,9 @@ const isSimpleMessage = (message: unknown): message is SimpleMessage => {
     return false;
   }
   if (typed.type.trim().length === 0) {
+    return false;
+  }
+  if (typed.surfaceId !== undefined && typeof typed.surfaceId !== 'number') {
     return false;
   }
   if (typed.children !== undefined && !Array.isArray(typed.children)) {
@@ -649,17 +738,19 @@ const handleComponentEvent = (_eventId: string, payload?: A2UIValueType): void =
     return;
   }
   if (panel.value !== 'debug') {
-    pushSurfaceSnapshot();
     showMockDetail(label);
     return;
   }
   const prompt = `用户点击了${label}`;
-  void sendOnlinePrompt(prompt, { pushStack: true });
+  const nextPath = `${currentPath.value}/${label}`;
+  void sendOnlinePrompt(prompt, { createChild: true, path: nextPath });
 };
 
 const handleBack = (): void => {
-  abortOnlineRequest();
-  restorePreviousSurface();
+  const node = surfaceNodes.value[currentSurfaceId.value];
+  if (node?.parentId !== null && node?.parentId !== undefined) {
+    moveToSurface(node.parentId);
+  }
 };
 
 onMounted(() => {
@@ -667,7 +758,8 @@ onMounted(() => {
   if (panel.value === 'mock') {
     startStream();
   } else if (panel.value === 'debug') {
-    resetOnlineState();
+    onlinePrompt.value = '';
+    resetSurfaceRuntime(currentSurfaceId.value);
   }
 });
 
@@ -682,7 +774,8 @@ watch(panel, (nextPanel) => {
     showDemo();
   }
   if (nextPanel === 'debug') {
-    resetOnlineState();
+    onlinePrompt.value = '';
+    resetSurfaceRuntime(currentSurfaceId.value);
   }
   if (nextPanel === 'shots') {
     showDemo();
@@ -796,25 +889,25 @@ watch(panel, (nextPanel) => {
           </div>
           <button
             class="a2ui-button"
-            :disabled="onlineStatus === 'streaming' || onlinePrompt.trim().length === 0"
+            :disabled="onlinePrompt.trim().length === 0"
             @click="sendOnlineRequest"
           >
             Send
           </button>
-          <div class="a2ui-status" :data-status="onlineStatus">
-            Status: {{ onlineStatus }}
+          <div class="a2ui-status" :data-status="currentOnlineStatus">
+            Status: {{ currentOnlineStatus }}
           </div>
-          <p v-if="onlineElapsedMs !== null" class="a2ui-metadata">
-            Elapsed: {{ onlineElapsedMs }} ms
+          <p v-if="currentOnlineElapsedMs !== null" class="a2ui-metadata">
+            Elapsed: {{ currentOnlineElapsedMs }} ms
           </p>
-          <p v-if="onlineUsage" class="a2ui-metadata">
-            Tokens: total {{ onlineUsage.totalTokens ?? '-' }},
-            prompt {{ onlineUsage.promptTokens ?? '-' }},
-            completion {{ onlineUsage.completionTokens ?? '-' }},
-            cached {{ onlineUsage.cachedTokens ?? '-' }},
-            reasoning {{ onlineUsage.reasoningTokens ?? '-' }}
+          <p v-if="currentOnlineUsage" class="a2ui-metadata">
+            Tokens: total {{ currentOnlineUsage.totalTokens ?? '-' }},
+            prompt {{ currentOnlineUsage.promptTokens ?? '-' }},
+            completion {{ currentOnlineUsage.completionTokens ?? '-' }},
+            cached {{ currentOnlineUsage.cachedTokens ?? '-' }},
+            reasoning {{ currentOnlineUsage.reasoningTokens ?? '-' }}
           </p>
-          <p v-if="onlineError" class="a2ui-metadata">Error: {{ onlineError }}</p>
+          <p v-if="currentOnlineError" class="a2ui-metadata">Error: {{ currentOnlineError }}</p>
           <p class="a2ui-metadata">
             Use this panel for online debug sessions when transport is wired.
           </p>
@@ -826,7 +919,7 @@ watch(panel, (nextPanel) => {
           <div class="a2ui-phone-frame">
             <div class="a2ui-phone-notch"></div>
             <div class="a2ui-phone-screen">
-              <A2UIRenderer :key="rendererKey" :surface-id="surfaceId" :on-event="handleComponentEvent" />
+              <A2UIRenderer :key="rendererKey" :surface-id="currentSurfaceId" :on-event="handleComponentEvent" />
               <button
                 v-if="canGoBack"
                 class="a2ui-back-button"
@@ -842,7 +935,7 @@ watch(panel, (nextPanel) => {
         </div>
         <div v-if="panel === 'debug'" class="a2ui-console a2ui-card">
           <div class="a2ui-console-title">JSONL Console</div>
-          <pre class="a2ui-console-body">{{ onlineJsonlLog.join('\n') }}</pre>
+          <pre class="a2ui-console-body">{{ currentOnlineJsonlLog.join('\n') }}</pre>
         </div>
       </main>
     </div>

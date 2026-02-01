@@ -2,7 +2,7 @@ import type { A2UIValueType, DataBindingContext } from './types';
 import type { VNodeChild } from 'vue';
 
 export interface BuilderContext {
-  surfaceId?: string;
+  surfaceId?: number;
   dataBindingContext?: DataBindingContext;
   onEvent?: (eventId: string, payload?: A2UIValueType) => void;
   renderChildren?: (childIds: string[]) => VNodeChild[];
