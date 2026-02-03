@@ -14,6 +14,10 @@ export const A2UIRenderer = defineComponent({
       type: String,
       required: false
     },
+    debugMissing: {
+      type: Boolean,
+      default: false
+    },
     onEvent: {
       type: Function as () => (eventId: string, payload?: A2UIValueType) => void,
       required: false
@@ -108,6 +112,7 @@ export const A2UIRenderer = defineComponent({
               surfaceId: props.surfaceId,
               dataBindingContext,
               onEvent: props.onEvent,
+              debugMissing: props.debugMissing,
               version: version.value
             })
           )

@@ -92,6 +92,15 @@
   overflow: auto;
 }
 
+.a2ui-missing {
+  padding: 10px 12px;
+  border: 1px dashed var(--a2ui-border);
+  border-radius: 10px;
+  color: #c0392b;
+  background: rgba(192, 57, 43, 0.08);
+  font-size: 13px;
+}
+
 .a2ui-surface {
   min-height: 100%;
   width: 100%;

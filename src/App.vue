@@ -23,6 +23,7 @@ const onlinePrompt = ref('');
 const onlineSessionId = ref<string>(createSessionId());
 const streamToken = ref(0);
 const rendererKey = ref(0);
+const debugModeEnabled = ref(true);
 
 interface SurfaceNode {
   id: number;
@@ -892,6 +893,9 @@ watch(panel, (nextPanel) => {
         <div class="a2ui-sidebar-header">
           <h1 class="a2ui-title">A2UI Monitor</h1>
           <p class="a2ui-metadata">Local preview, components, online debug</p>
+          <button class="a2ui-button a2ui-button-secondary" type="button" @click="debugModeEnabled = !debugModeEnabled">
+            Debug Mode: {{ debugModeEnabled ? 'On' : 'Off' }}
+          </button>
         </div>
 
         <div class="a2ui-tabs">
@@ -1064,7 +1068,12 @@ watch(panel, (nextPanel) => {
           <div class="a2ui-phone-frame">
             <div class="a2ui-phone-notch"></div>
             <div class="a2ui-phone-screen">
-              <A2UIRenderer :key="rendererKey" :surface-id="currentSurfaceId" :on-event="handleComponentEvent" />
+              <A2UIRenderer
+                :key="rendererKey"
+                :surface-id="currentSurfaceId"
+                :on-event="handleComponentEvent"
+                :debug-missing="debugModeEnabled"
+              />
               <button
                 v-if="canGoBack"
                 class="a2ui-back-button"

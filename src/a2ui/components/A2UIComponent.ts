@@ -22,6 +22,11 @@ export const A2UIComponent = defineComponent({
       type: Function as PropType<(eventId: string, payload?: A2UIValueType) => void>,
       required: false
     },
+    debugMissing: {
+      type: Boolean,
+      required: false,
+      default: false
+    },
     version: {
       type: Number,
       required: true
@@ -82,11 +87,17 @@ export const A2UIComponent = defineComponent({
   },
   render() {
     if (this.componentMissing) {
+      if (this.debugMissing) {
+        return h('div', { class: 'a2ui-missing' }, `组件未定义: ${this.componentId}`);
+      }
       return null;
     }
 
     const item = Catalog.get(this.componentType);
     if (!item || !item.componentBuilder) {
+      if (this.debugMissing) {
+        return h('div', { class: 'a2ui-missing' }, `组件未定义: ${this.componentType}`);
+      }
       return null;
     }
 
@@ -101,6 +112,7 @@ export const A2UIComponent = defineComponent({
           surfaceId: this.surfaceId,
           dataBindingContext: this.dataBindingContext,
           onEvent: this.onEvent,
+          debugMissing: this.debugMissing,
           version: this.version
         })
       );
