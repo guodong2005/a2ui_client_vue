@@ -1,0 +1,15 @@
+{"id":"shot8-root","type":"column","children":["shot8-title","shot8-subtitle","shot8-list","shot8-actions"],"surfaceId":0}
+{"id":"shot8-title","type":"title","props":{"text":"海南游玩详细装备清单"},"surfaceId":0}
+{"id":"shot8-subtitle","type":"subtitle","props":{"text":"基础装备+水上装备+随身物品+其他推荐"},"surfaceId":0}
+{"id":"shot8-list","type":"list","children":["shot8-item1","shot8-item2","shot8-item3","shot8-item4","shot8-item5","shot8-item6","shot8-item7","shot8-item8"],"surfaceId":0}
+{"id":"shot8-item1","type":"checkbox","props":{"text":"高倍防晒霜（SPF50+）"},"surfaceId":0}
+{"id":"shot8-item2","type":"checkbox","props":{"text":"遮阳帽"},"surfaceId":0}
+{"id":"shot8-item3","type":"checkbox","props":{"text":"冰袖防晒衣"},"surfaceId":0}
+{"id":"shot8-item4","type":"checkbox","props":{"text":"浮潜面镜/呼吸管"},"surfaceId":0}
+{"id":"shot8-item5","type":"checkbox","props":{"text":"防水手机袋"},"surfaceId":0}
+{"id":"shot8-item6","type":"checkbox","props":{"text":"沙滩鞋"},"surfaceId":0}
+{"id":"shot8-item7","type":"checkbox","props":{"text":"折叠晴雨两用伞"},"surfaceId":0}
+{"id":"shot8-item8","type":"checkbox","props":{"text":"驱蚊水（含避蚊胺）、便携雨披、防晒唇膏、防雾眼镜布（潜水用）、沙滩巾"},"surfaceId":0}
+{"id":"shot8-actions","type":"row","children":["shot8-btn1","shot8-btn2"],"surfaceId":0}
+{"id":"shot8-btn1","type":"button","props":{"text":"编辑我的装备清单","variant":"primary"},"surfaceId":0}
+{"id":"shot8-btn2","type":"button","props":{"text":"下载清单","variant":"secondary"},"surfaceId":0}
