@@ -548,10 +548,25 @@ export class SurfaceManager {
       if (!comp.component && comp.type) {
         comp.component = comp.type;
       }
+      const existing = componentMap.get(comp.id);
+      const merged: A2UIV09Component = existing
+        ? {
+          ...existing,
+          ...comp,
+          component: comp.component || comp.type || existing.component || existing.type,
+          type: comp.type || existing.type,
+          parent: comp.parent ?? existing.parent,
+          children: comp.children ?? existing.children,
+          extraProperties: {
+            ...(existing.extraProperties ?? {}),
+            ...(comp.extraProperties ?? {})
+          }
+        }
+        : comp;
       if (!componentMap.has(comp.id)) {
         order.push(comp.id);
       }
-      componentMap.set(comp.id, comp);
+      componentMap.set(comp.id, merged);
     }
     const surface = SurfaceManager.surfaces.get(surfaceId);
     if (surface) {

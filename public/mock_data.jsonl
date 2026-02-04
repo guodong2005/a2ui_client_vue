@@ -13,3 +13,14 @@
 {"id":"shot8-actions","type":"row","children":["shot8-btn1","shot8-btn2"],"surfaceId":0}
 {"id":"shot8-btn1","type":"button","props":{"text":"编辑我的装备清单","variant":"primary"},"surfaceId":0}
 {"id":"shot8-btn2","type":"button","props":{"text":"下载清单","variant":"secondary"},"surfaceId":0}
+{"id":"dup-root","type":"column","children":["dup-title","dup-card","dup-actions"],"surfaceId":0}
+{"id":"dup-title","type":"title","props":{"text":"重复ID复现"},"surfaceId":0}
+{"id":"dup-card","type":"maincard","props":{"title":"重复节点"},"children":["dup-item1","dup-item2","dup-item3"],"surfaceId":0}
+{"id":"dup-item1","type":"maincard-item","props":{"title":"item1","content":"第一次"},"surfaceId":0}
+{"id":"dup-item2","type":"maincard-item","props":{"title":"item2","content":"第一次"},"surfaceId":0}
+{"id":"dup-item2","type":"maincard-item","props":{"title":"item2","content":"第二次(重复)"},"surfaceId":0}
+{"id":"dup-item3","type":"maincard-item","props":{"title":"item3","content":"正常"},"surfaceId":0}
+{"id":"dup-actions","type":"row","children":["dup-btn1","dup-btn2"],"surfaceId":0}
+{"id":"dup-btn1","type":"button","props":{"text":"按钮A","variant":"primary"},"surfaceId":0}
+{"id":"dup-btn1","type":"button","props":{"text":"按钮A(重复)","variant":"primary"},"surfaceId":0}
+{"id":"dup-btn2","type":"button","props":{"text":"按钮B","variant":"secondary"},"surfaceId":0}
