@@ -1,4 +1,4 @@
-import { defineComponent, h, ref } from 'vue';
+import { defineComponent, h, ref, type CSSProperties } from 'vue';
 import { Catalog } from '../catalog';
 import type { A2UIValueType } from '../types';
 
@@ -23,24 +23,453 @@ function buildDataAttrs(props: Record<string, A2UIValueType>, keys: string[]): R
   return attrs;
 }
 
-export function registerDefaultComponents(): void {
-  const gradientOptions = [
-    'linear-gradient(135deg, #c7d2fe 0%, #fbcfe8 100%)',
-    'linear-gradient(135deg, #bae6fd 0%, #c4b5fd 100%)',
-    'linear-gradient(135deg, #bbf7d0 0%, #fef9c3 100%)',
-    'linear-gradient(135deg, #fde68a 0%, #fda4af 100%)',
-    'linear-gradient(135deg, #fecaca 0%, #d8b4fe 100%)',
-    'linear-gradient(135deg, #bfdbfe 0%, #a7f3d0 100%)'
-  ];
+type StyleKey =
+  | 'display'
+  | 'flexDirection'
+  | 'flexWrap'
+  | 'justifyContent'
+  | 'alignItems'
+  | 'alignContent'
+  | 'height'
+  | 'width'
+  | 'maxWidth'
+  | 'minWidth'
+  | 'maxHeight'
+  | 'minHeight'
+  | 'color'
+  | 'background'
+  | 'backgroundColor'
+  | 'backgroundImage'
+  | 'margin'
+  | 'padding'
+  | 'gap'
+  | 'rowGap'
+  | 'columnGap'
+  | 'border'
+  | 'borderColor'
+  | 'borderWidth'
+  | 'borderRadius'
+  | 'boxShadow'
+  | 'opacity'
+  | 'textAlign'
+  | 'font'
+  | 'fontFamily'
+  | 'fontSize'
+  | 'fontWeight'
+  | 'letterSpacing'
+  | 'lineHeight'
+  | 'textTransform'
+  | 'objectFit'
+  | 'overflow'
+  | 'whiteSpace'
+  | 'textOverflow'
+  | 'gridTemplateColumns'
+  | 'gridTemplateRows'
+  | 'gridAutoRows'
+  | 'gridAutoColumns'
+  | 'gridAutoFlow'
+  | 'placeItems'
+  | 'placeContent'
+  | 'justifyItems'
+  | 'alignSelf'
+  | 'zIndex'
+  | 'position'
+  | 'top'
+  | 'right'
+  | 'bottom'
+  | 'left'
+  | 'aspectRatio'
+  | 'filter'
+  | 'backdropFilter';
 
-  const pickGradient = (label: string): string => {
-    let hash = 0;
-    for (let i = 0; i < label.length; i += 1) {
-      hash = (hash * 31 + label.charCodeAt(i)) % gradientOptions.length;
+function readStyleProp(props: Record<string, A2UIValueType>, key: StyleKey): A2UIValueType | undefined {
+  const direct = props[key];
+  if (direct !== undefined) {
+    return direct;
+  }
+  const style = props.style;
+  if (style && typeof style === 'object' && !Array.isArray(style)) {
+    return (style as Record<string, A2UIValueType>)[key];
+  }
+  return undefined;
+}
+
+function normalizeCssSize(value: A2UIValueType): string | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  if (typeof value === 'number') {
+    return `${value}px`;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  return undefined;
+}
+
+function normalizeCssNumber(value: A2UIValueType): number | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  if (typeof value === 'number') {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return undefined;
     }
-    return gradientOptions[hash] ?? gradientOptions[0];
-  };
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
 
+function normalizeCssString(value: A2UIValueType): string | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  return undefined;
+}
+
+function normalizeCssSizeOrNumber(value: A2UIValueType): string | number | undefined {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  if (typeof value === 'number') {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+    return trimmed;
+  }
+  return undefined;
+}
+
+function applySemanticProps(style: CSSProperties, props: Record<string, A2UIValueType>): void {
+  const type = typeof props.component === 'string' ? props.component : '';
+
+  const elevation = props.elevation;
+  if (type === 'card' && elevation !== undefined && style.boxShadow === undefined) {
+    const level = typeof elevation === 'number' ? elevation : Number(String(elevation).trim());
+    if (Number.isFinite(level)) {
+      const shadows = [
+        'none',
+        '0 6px 14px rgba(0,0,0,0.12)',
+        '0 10px 24px rgba(0,0,0,0.14)',
+        '0 16px 36px rgba(0,0,0,0.16)'
+      ];
+      style.boxShadow = shadows[Math.min(shadows.length - 1, Math.max(0, Math.round(level)))] ?? shadows[1];
+    }
+  }
+
+  if (type === 'button' && props.size !== undefined) {
+    const size = String(props.size).toLowerCase();
+    if (size === 'sm') {
+      style.height ??= '32px';
+      style.padding ??= '6px 12px';
+      style.fontSize ??= '12px';
+    } else if (size === 'lg') {
+      style.height ??= '48px';
+      style.padding ??= '12px 18px';
+      style.fontSize ??= '16px';
+    } else {
+      style.height ??= '40px';
+      style.padding ??= '10px 16px';
+      style.fontSize ??= '14px';
+    }
+  }
+
+  if (type === 'text' && props.variant !== undefined) {
+    const variant = String(props.variant).toLowerCase();
+    if (variant === 'title') {
+      style.fontSize ??= '20px';
+      style.fontWeight ??= '600';
+      style.lineHeight ??= '1.3';
+    } else if (variant === 'subtitle') {
+      style.fontSize ??= '15px';
+      style.fontWeight ??= '500';
+      style.lineHeight ??= '1.5';
+    } else if (variant === 'caption') {
+      style.fontSize ??= '12px';
+      style.fontWeight ??= '400';
+      style.lineHeight ??= '1.4';
+    } else {
+      style.fontSize ??= '14px';
+      style.fontWeight ??= '400';
+      style.lineHeight ??= '1.6';
+    }
+  }
+
+  if (type === 'image' && props.aspectRatio !== undefined && style.aspectRatio === undefined) {
+    const ratio = normalizeCssString(props.aspectRatio);
+    if (ratio) {
+      style.aspectRatio = ratio;
+    }
+  }
+}
+
+function buildStyleFromProps(
+  props: Record<string, A2UIValueType>,
+  options?: { allowFont?: boolean }
+): CSSProperties | undefined {
+  const style: CSSProperties = {};
+
+  const display = normalizeCssString(readStyleProp(props, 'display'));
+  if (display) {
+    style.display = display as CSSProperties['display'];
+  }
+  const flexDirection = normalizeCssString(readStyleProp(props, 'flexDirection'));
+  if (flexDirection) {
+    style.flexDirection = flexDirection as CSSProperties['flexDirection'];
+  }
+  const flexWrap = normalizeCssString(readStyleProp(props, 'flexWrap'));
+  if (flexWrap) {
+    style.flexWrap = flexWrap as CSSProperties['flexWrap'];
+  }
+  const justifyContent = normalizeCssString(readStyleProp(props, 'justifyContent'));
+  if (justifyContent) {
+    style.justifyContent = justifyContent as CSSProperties['justifyContent'];
+  }
+  const alignItems = normalizeCssString(readStyleProp(props, 'alignItems'));
+  if (alignItems) {
+    style.alignItems = alignItems as CSSProperties['alignItems'];
+  }
+  const alignContent = normalizeCssString(readStyleProp(props, 'alignContent'));
+  if (alignContent) {
+    style.alignContent = alignContent as CSSProperties['alignContent'];
+  }
+
+  const height = normalizeCssSize(readStyleProp(props, 'height'));
+  if (height) {
+    style.height = height;
+  }
+  const width = normalizeCssSize(readStyleProp(props, 'width'));
+  if (width) {
+    style.width = width;
+  }
+  const maxWidth = normalizeCssSize(readStyleProp(props, 'maxWidth'));
+  if (maxWidth) {
+    style.maxWidth = maxWidth;
+  }
+  const minWidth = normalizeCssSize(readStyleProp(props, 'minWidth'));
+  if (minWidth) {
+    style.minWidth = minWidth;
+  }
+  const maxHeight = normalizeCssSize(readStyleProp(props, 'maxHeight'));
+  if (maxHeight) {
+    style.maxHeight = maxHeight;
+  }
+  const minHeight = normalizeCssSize(readStyleProp(props, 'minHeight'));
+  if (minHeight) {
+    style.minHeight = minHeight;
+  }
+  const margin = normalizeCssSize(readStyleProp(props, 'margin'));
+  if (margin) {
+    style.margin = margin;
+  }
+  const padding = normalizeCssSize(readStyleProp(props, 'padding'));
+  if (padding) {
+    style.padding = padding;
+  }
+  const gap = normalizeCssSize(readStyleProp(props, 'gap') ?? props.space);
+  if (gap) {
+    style.gap = gap;
+  }
+  const rowGap = normalizeCssSize(readStyleProp(props, 'rowGap'));
+  if (rowGap) {
+    style.rowGap = rowGap;
+  }
+  const columnGap = normalizeCssSize(readStyleProp(props, 'columnGap'));
+  if (columnGap) {
+    style.columnGap = columnGap;
+  }
+  const colorValue = readStyleProp(props, 'color');
+  if (typeof colorValue === 'string' && colorValue.trim().length > 0) {
+    style.color = colorValue.trim();
+  }
+  const background = normalizeCssString(readStyleProp(props, 'background'));
+  if (background) {
+    style.background = background;
+  }
+  const backgroundColor = normalizeCssString(readStyleProp(props, 'backgroundColor'));
+  if (backgroundColor) {
+    style.backgroundColor = backgroundColor;
+  }
+  const backgroundImage = normalizeCssString(readStyleProp(props, 'backgroundImage'));
+  if (backgroundImage) {
+    style.backgroundImage = backgroundImage;
+  }
+  const border = normalizeCssString(readStyleProp(props, 'border'));
+  if (border) {
+    style.border = border;
+  }
+  const borderColor = normalizeCssString(readStyleProp(props, 'borderColor'));
+  if (borderColor) {
+    style.borderColor = borderColor;
+  }
+  const borderWidth = normalizeCssSize(readStyleProp(props, 'borderWidth'));
+  if (borderWidth) {
+    style.borderWidth = borderWidth;
+  }
+  const borderRadius = normalizeCssSize(readStyleProp(props, 'borderRadius'));
+  if (borderRadius) {
+    style.borderRadius = borderRadius;
+  }
+  const boxShadow = normalizeCssString(readStyleProp(props, 'boxShadow'));
+  if (boxShadow) {
+    style.boxShadow = boxShadow;
+  }
+  const opacity = normalizeCssNumber(readStyleProp(props, 'opacity'));
+  if (opacity !== undefined) {
+    style.opacity = opacity;
+  }
+  const textAlign = normalizeCssString(readStyleProp(props, 'textAlign'));
+  if (textAlign) {
+    style.textAlign = textAlign;
+  }
+  const fontSize = normalizeCssSize(readStyleProp(props, 'fontSize'));
+  if (fontSize) {
+    style.fontSize = fontSize;
+  }
+  const fontWeight = normalizeCssSizeOrNumber(readStyleProp(props, 'fontWeight'));
+  if (fontWeight !== undefined) {
+    style.fontWeight = fontWeight as CSSProperties['fontWeight'];
+  }
+  const letterSpacing = normalizeCssSize(readStyleProp(props, 'letterSpacing'));
+  if (letterSpacing) {
+    style.letterSpacing = letterSpacing;
+  }
+  const lineHeight = normalizeCssSizeOrNumber(readStyleProp(props, 'lineHeight'));
+  if (lineHeight !== undefined) {
+    style.lineHeight = lineHeight as CSSProperties['lineHeight'];
+  }
+  const textTransform = normalizeCssString(readStyleProp(props, 'textTransform'));
+  if (textTransform) {
+    style.textTransform = textTransform;
+  }
+  const objectFit = normalizeCssString(readStyleProp(props, 'objectFit'));
+  if (objectFit) {
+    style.objectFit = objectFit as CSSProperties['objectFit'];
+  }
+  const overflow = normalizeCssString(readStyleProp(props, 'overflow'));
+  if (overflow) {
+    style.overflow = overflow as CSSProperties['overflow'];
+  }
+  const whiteSpace = normalizeCssString(readStyleProp(props, 'whiteSpace'));
+  if (whiteSpace) {
+    style.whiteSpace = whiteSpace as CSSProperties['whiteSpace'];
+  }
+  const textOverflow = normalizeCssString(readStyleProp(props, 'textOverflow'));
+  if (textOverflow) {
+    style.textOverflow = textOverflow as CSSProperties['textOverflow'];
+  }
+  const gridTemplateColumns = normalizeCssString(readStyleProp(props, 'gridTemplateColumns'));
+  if (gridTemplateColumns) {
+    style.gridTemplateColumns = gridTemplateColumns;
+  }
+  const gridTemplateRows = normalizeCssString(readStyleProp(props, 'gridTemplateRows'));
+  if (gridTemplateRows) {
+    style.gridTemplateRows = gridTemplateRows;
+  }
+  const gridAutoRows = normalizeCssString(readStyleProp(props, 'gridAutoRows'));
+  if (gridAutoRows) {
+    style.gridAutoRows = gridAutoRows;
+  }
+  const gridAutoColumns = normalizeCssString(readStyleProp(props, 'gridAutoColumns'));
+  if (gridAutoColumns) {
+    style.gridAutoColumns = gridAutoColumns;
+  }
+  const gridAutoFlow = normalizeCssString(readStyleProp(props, 'gridAutoFlow'));
+  if (gridAutoFlow) {
+    style.gridAutoFlow = gridAutoFlow as CSSProperties['gridAutoFlow'];
+  }
+  const placeItems = normalizeCssString(readStyleProp(props, 'placeItems'));
+  if (placeItems) {
+    style.placeItems = placeItems;
+  }
+  const placeContent = normalizeCssString(readStyleProp(props, 'placeContent'));
+  if (placeContent) {
+    style.placeContent = placeContent;
+  }
+  const justifyItems = normalizeCssString(readStyleProp(props, 'justifyItems'));
+  if (justifyItems) {
+    style.justifyItems = justifyItems;
+  }
+  const alignSelf = normalizeCssString(readStyleProp(props, 'alignSelf'));
+  if (alignSelf) {
+    style.alignSelf = alignSelf as CSSProperties['alignSelf'];
+  }
+  const zIndex = normalizeCssNumber(readStyleProp(props, 'zIndex'));
+  if (zIndex !== undefined) {
+    style.zIndex = zIndex;
+  }
+  const position = normalizeCssString(readStyleProp(props, 'position'));
+  if (position) {
+    style.position = position as CSSProperties['position'];
+  }
+  const top = normalizeCssSize(readStyleProp(props, 'top'));
+  if (top) {
+    style.top = top;
+  }
+  const right = normalizeCssSize(readStyleProp(props, 'right'));
+  if (right) {
+    style.right = right;
+  }
+  const bottom = normalizeCssSize(readStyleProp(props, 'bottom'));
+  if (bottom) {
+    style.bottom = bottom;
+  }
+  const left = normalizeCssSize(readStyleProp(props, 'left'));
+  if (left) {
+    style.left = left;
+  }
+  const aspectRatio = normalizeCssString(readStyleProp(props, 'aspectRatio'));
+  if (aspectRatio) {
+    style.aspectRatio = aspectRatio;
+  }
+  const filter = normalizeCssString(readStyleProp(props, 'filter'));
+  if (filter) {
+    style.filter = filter;
+  }
+  const backdropFilter = normalizeCssString(readStyleProp(props, 'backdropFilter'));
+  if (backdropFilter) {
+    style.backdropFilter = backdropFilter;
+  }
+
+  if (options?.allowFont) {
+    const fontValue = readStyleProp(props, 'font') ?? readStyleProp(props, 'fontFamily');
+    if (typeof fontValue === 'string' && fontValue.trim().length > 0) {
+      style.fontFamily = fontValue.trim();
+    }
+  }
+
+  applySemanticProps(style, props);
+
+  return Object.keys(style).length > 0 ? style : undefined;
+}
+
+function buildStyleAttrs(
+  props: Record<string, A2UIValueType>,
+  options?: { allowFont?: boolean }
+): Record<string, CSSProperties> {
+  const style = buildStyleFromProps(props, options);
+  return style ? { style } : {};
+}
+
+export function registerDefaultComponents(): void {
   const tabsState = new Map<string, number>();
 
   const TabsComponent = defineComponent({
@@ -124,7 +553,7 @@ export function registerDefaultComponents(): void {
         className = 'a2ui-text a2ui-text-h1';
         text = raw.slice(2);
       }
-      return h('span', { class: className }, text);
+      return h('span', { class: className, ...buildStyleAttrs(props, { allowFont: true }) }, text);
     }
   });
 
@@ -136,7 +565,8 @@ export function registerDefaultComponents(): void {
         'div',
         {
           class: 'a2ui-container',
-          ...buildDataAttrs(props, ['direction', 'justifyContent', 'alignItems', 'space'])
+          ...buildDataAttrs(props, ['direction', 'justifyContent', 'alignItems', 'space']),
+          ...buildStyleAttrs(props)
         },
         context.renderChildren ? context.renderChildren(children) : []
       );
@@ -153,7 +583,8 @@ export function registerDefaultComponents(): void {
         'div',
         {
           class: className,
-          ...buildDataAttrs(props, ['justifyContent', 'alignItems', 'space'])
+          ...buildDataAttrs(props, ['justifyContent', 'alignItems', 'space']),
+          ...buildStyleAttrs(props)
         },
         context.renderChildren ? context.renderChildren(children) : []
       );
@@ -168,7 +599,8 @@ export function registerDefaultComponents(): void {
         'div',
         {
           class: 'a2ui-column',
-          ...buildDataAttrs(props, ['justifyContent', 'alignItems', 'space'])
+          ...buildDataAttrs(props, ['justifyContent', 'alignItems', 'space']),
+          ...buildStyleAttrs(props)
         },
         context.renderChildren ? context.renderChildren(children) : []
       );
@@ -192,6 +624,7 @@ export function registerDefaultComponents(): void {
         'button',
         {
           class: className,
+          ...buildStyleAttrs(props),
           onClick: () => {
             if (context.onEvent) {
               const payload: Record<string, A2UIValueType> = {
@@ -212,7 +645,7 @@ export function registerDefaultComponents(): void {
     type: 'title',
     componentBuilder: (props) => {
       const content = props.content ?? props.text ?? '';
-      return h('h2', { class: 'a2ui-title' }, String(content));
+      return h('h2', { class: 'a2ui-title', ...buildStyleAttrs(props) }, String(content));
     }
   });
 
@@ -220,7 +653,7 @@ export function registerDefaultComponents(): void {
     type: 'subtitle',
     componentBuilder: (props) => {
       const content = props.content ?? props.text ?? '';
-      return h('div', { class: 'a2ui-subtitle' }, String(content));
+      return h('div', { class: 'a2ui-subtitle', ...buildStyleAttrs(props) }, String(content));
     }
   });
 
@@ -230,54 +663,15 @@ export function registerDefaultComponents(): void {
       const children = asChildIds(props.children);
       return h(
         'div',
-        { class: 'a2ui-card', ...buildDataAttrs(props, ['variant']) },
+        { class: 'a2ui-card', ...buildDataAttrs(props, ['variant']), ...buildStyleAttrs(props) },
         context.renderChildren ? context.renderChildren(children) : []
       );
     }
   });
 
   Catalog.register({
-    type: 'table',
-    componentBuilder: (props) => {
-      const columns = Array.isArray(props.columns) ? props.columns.map((col) => String(col)) : [];
-      const rows = Array.isArray(props.rows) ? props.rows : [];
-      const inferredColumns =
-        columns.length > 0
-          ? columns
-          : rows.length > 0 && Array.isArray(rows[0])
-            ? rows[0].map((_, index) => `列${index + 1}`)
-            : [];
-      return h('div', { class: 'a2ui-table' }, [
-        inferredColumns.length > 0
-          ? h(
-              'div',
-              { class: 'a2ui-table-header' },
-              inferredColumns.map((col) => h('div', { class: 'a2ui-table-head-cell' }, col))
-            )
-          : null,
-        h(
-          'div',
-          { class: 'a2ui-table-body' },
-          rows.map((row) => {
-            const cells = Array.isArray(row)
-              ? row
-              : typeof row === 'object' && row !== null && Array.isArray((row as Record<string, unknown>).cells)
-                ? (row as Record<string, unknown>).cells
-                : [];
-            return h(
-              'div',
-              { class: 'a2ui-table-row' },
-              cells.map((cell) => h('div', { class: 'a2ui-table-cell' }, String(cell)))
-            );
-          })
-        )
-      ]);
-    }
-  });
-
-  Catalog.register({
     type: 'divider',
-    componentBuilder: () => h('hr', { class: 'a2ui-divider' })
+    componentBuilder: (props) => h('hr', { class: 'a2ui-divider', ...buildStyleAttrs(props) })
   });
 
   Catalog.register({
@@ -285,7 +679,7 @@ export function registerDefaultComponents(): void {
     componentBuilder: (props, context) => {
       const eventId = typeof props.onPress === 'string' ? props.onPress : undefined;
       const checked = Boolean(props.checked ?? props.value);
-      return h('label', { class: 'a2ui-checkbox' }, [
+      return h('label', { class: 'a2ui-checkbox', ...buildStyleAttrs(props) }, [
         h('input', {
           type: 'checkbox',
           checked,
@@ -309,6 +703,7 @@ export function registerDefaultComponents(): void {
       return h('input', {
         class: 'a2ui-slider',
         type: 'range',
+        ...buildStyleAttrs(props),
         value: Number(value),
         onInput: (event: Event) => {
           if (eventId && context.onEvent) {
@@ -328,7 +723,8 @@ export function registerDefaultComponents(): void {
       return h(TabsComponent, {
         children,
         labels,
-        renderChildren: context.renderChildren
+        renderChildren: context.renderChildren,
+        ...buildStyleAttrs(props)
       });
     }
   });
@@ -339,7 +735,7 @@ export function registerDefaultComponents(): void {
       const children = asChildIds(props.children);
       return h(
         'ul',
-        { class: 'a2ui-list' },
+        { class: 'a2ui-list', ...buildStyleAttrs(props) },
         context.renderChildren
           ? context.renderChildren(children).map((node) => h('li', { class: 'a2ui-list-item' }, node))
           : []
@@ -352,7 +748,7 @@ export function registerDefaultComponents(): void {
     componentBuilder: (props) => {
       const src = (props.src ?? props.url ?? props.source ?? '') as string;
       const alt = (props.alt ?? props.text ?? '') as string;
-      return h('img', { class: 'a2ui-image', src, alt });
+      return h('img', { class: 'a2ui-image', src, alt, ...buildStyleAttrs(props) });
     }
   });
 
@@ -360,7 +756,125 @@ export function registerDefaultComponents(): void {
     type: 'icon',
     componentBuilder: (props) => {
       const content = props.name ?? props.text ?? '';
-      return h('span', { class: 'a2ui-icon' }, String(content));
+      return h('span', { class: 'a2ui-icon', ...buildStyleAttrs(props) }, String(content));
+    }
+  });
+
+  Catalog.register({
+    type: 'iconbutton',
+    componentBuilder: (props, context) => {
+      const label = props.label ?? props.text ?? props.name ?? '';
+      const icon = props.icon ?? props.text ?? props.name ?? '';
+      const eventId = 'a2ui.click';
+      return h(
+        'button',
+        {
+          class: 'a2ui-icon-button',
+          type: 'button',
+          ...buildStyleAttrs(props),
+          onClick: () => {
+            if (context.onEvent) {
+              context.onEvent(eventId, {
+                component: 'iconbutton',
+                label: typeof label === 'string' ? label : String(label),
+                icon: typeof icon === 'string' ? icon : String(icon)
+              });
+            }
+          }
+        },
+        [h('span', { class: 'a2ui-icon-button-icon' }, String(icon))]
+      );
+    }
+  });
+
+  Catalog.register({
+    type: 'pill',
+    componentBuilder: (props) => {
+      const content = props.text ?? props.label ?? '';
+      return h('span', { class: 'a2ui-pill', ...buildStyleAttrs(props) }, String(content));
+    }
+  });
+
+  Catalog.register({
+    type: 'statcard',
+    componentBuilder: (props, context) => {
+      const label = props.label ?? props.title ?? '';
+      const value = props.value ?? props.text ?? '';
+      const eventId = 'a2ui.click';
+      return h(
+        'button',
+        {
+          class: 'a2ui-stat-card',
+          type: 'button',
+          ...buildStyleAttrs(props),
+          onClick: () => {
+            if (context.onEvent) {
+              context.onEvent(eventId, {
+                component: 'statcard',
+                label: typeof label === 'string' ? label : String(label),
+                value: typeof value === 'string' ? value : String(value)
+              });
+            }
+          }
+        },
+        [
+          h('span', { class: 'a2ui-stat-label' }, String(label)),
+          h('strong', { class: 'a2ui-stat-value' }, String(value))
+        ]
+      );
+    }
+  });
+
+  Catalog.register({
+    type: 'quotecard',
+    componentBuilder: (props) => {
+      const quote = props.text ?? props.quote ?? '';
+      const author = props.author ?? props.source ?? '';
+      return h('article', { class: 'a2ui-quote-card', ...buildStyleAttrs(props) }, [
+        h('p', { class: 'a2ui-quote-text' }, String(quote)),
+        author ? h('span', { class: 'a2ui-quote-author' }, String(author)) : null
+      ]);
+    }
+  });
+
+  Catalog.register({
+    type: 'bottomnav',
+    componentBuilder: (props, context) => {
+      const children = asChildIds(props.children);
+      return h(
+        'nav',
+        { class: 'a2ui-bottom-nav', ...buildStyleAttrs(props) },
+        context.renderChildren ? context.renderChildren(children) : []
+      );
+    }
+  });
+
+  Catalog.register({
+    type: 'nav-item',
+    componentBuilder: (props, context) => {
+      const label = props.text ?? props.label ?? '';
+      const active = Boolean(props.active);
+      const eventId = 'a2ui.click';
+      return h(
+        'button',
+        {
+          class: ['a2ui-nav-item', active ? 'a2ui-nav-item-active' : ''],
+          type: 'button',
+          ...buildStyleAttrs(props),
+          onClick: () => {
+            if (context.onEvent) {
+              context.onEvent(eventId, {
+                component: 'nav-item',
+                label: typeof label === 'string' ? label : String(label)
+              });
+            }
+          }
+        },
+        [
+          active ? h('span', { class: 'a2ui-nav-dot' }) : null,
+          h('span', { class: 'a2ui-nav-label' }, String(label))
+        ]
+      );
     }
   });
 
@@ -372,6 +886,7 @@ export function registerDefaultComponents(): void {
       return h('input', {
         class: 'a2ui-textfield',
         type: 'text',
+        ...buildStyleAttrs(props),
         value: String(value),
         placeholder: String(props.placeholder ?? ''),
         onInput: (event: Event) => {
@@ -386,254 +901,8 @@ export function registerDefaultComponents(): void {
 
   Catalog.register({
     type: 'metadata',
-    componentBuilder: (props) => h('div', { class: 'a2ui-metadata', ...buildDataAttrs(props, Object.keys(props)) })
-  });
-
-  Catalog.register({
-    type: 'maincard',
-    componentBuilder: (props, context) => {
-      // Usage: see COMPONENT_USAGE.md (maincard section).
-      const title = props.title ?? props.text ?? '';
-      const items = Array.isArray(props.items) ? (props.items as Array<Record<string, A2UIValueType>>) : [];
-      const childIds = context.renderChildren ? asChildIds(props.children) : [];
-
-      const itemNodes = childIds.length > 0 && context.renderChildren
-        ? context.renderChildren(childIds)
-        : items.map((item) => {
-            const label = String(item.title ?? item.label ?? item.text ?? '');
-            const description = String(item.description ?? item.desc ?? item.content ?? '');
-            const reason = item.reason ?? item.note ?? '';
-            const onPress = typeof item.onPress === 'string' ? item.onPress : undefined;
-            const showArrow = Boolean(item.showArrow ?? onPress);
-
-            return h(
-              'div',
-              {
-                class: ['a2ui-maincard-item', !reason ? 'a2ui-maincard-item-noreason' : '']
-              },
-              [
-                h('div', { class: 'a2ui-maincard-item-content' }, [
-                  h('div', { class: 'a2ui-maincard-item-header' }, [
-                    h('span', { class: 'a2ui-maincard-item-title' }, label),
-                    showArrow ? h('span', { class: 'a2ui-maincard-chevron' }) : null
-                  ]),
-                  description ? h('div', { class: 'a2ui-maincard-item-desc' }, description) : null,
-                  reason ? h('div', { class: 'a2ui-maincard-item-reason' }, String(reason)) : null
-                ])
-              ]
-            );
-          });
-
-      return h('div', { class: 'a2ui-maincard' }, [
-        title ? h('div', { class: 'a2ui-maincard-title' }, String(title)) : null,
-        h('div', { class: 'a2ui-maincard-items' }, itemNodes)
-      ]);
-    }
-  });
-
-  Catalog.register({
-    type: 'maincard-item',
-    componentBuilder: (props, context) => {
-      const label = String(props.title ?? props.label ?? props.text ?? '');
-      const description = String(props.description ?? props.desc ?? props.content ?? '');
-      const reason = props.reason ?? props.note ?? '';
-      const onPress = typeof props.onPress === 'string' ? props.onPress : undefined;
-      const showArrow = Boolean(props.showArrow ?? onPress);
-      const childIds = context.renderChildren ? asChildIds(props.children) : [];
-
-      const content = childIds.length > 0 && context.renderChildren
-        ? context.renderChildren(childIds)
-        : [
-            h('div', { class: 'a2ui-maincard-item-header' }, [
-              h('span', { class: 'a2ui-maincard-item-title' }, label),
-              showArrow ? h('span', { class: 'a2ui-maincard-chevron' }) : null
-            ]),
-            description ? h('div', { class: 'a2ui-maincard-item-desc' }, description) : null,
-            reason ? h('div', { class: 'a2ui-maincard-item-reason' }, String(reason)) : null
-          ];
-
-      return h(
-        'div',
-        { class: ['a2ui-maincard-item', !reason ? 'a2ui-maincard-item-noreason' : ''] },
-        [h('div', { class: 'a2ui-maincard-item-content' }, content)]
-      );
-    }
-  });
-
-  Catalog.register({
-    type: 'dodont',
-    componentBuilder: (props) => {
-      const title = props.title ?? props.text ?? '';
-      const doTitle = props.doTitle ?? props.doLabel ?? '可说';
-      const dontTitle = props.dontTitle ?? props.dontLabel ?? '不建议说';
-
-      const readList = (value: A2UIValueType): string[] => {
-        if (!Array.isArray(value)) {
-          return [];
-        }
-        return value
-          .map((item) => String(item))
-          .map((item) => item.trim())
-          .filter((item) => item.length > 0);
-      };
-
-      const readItemText = (value: A2UIValueType): string | null => {
-        if (value === undefined || value === null) {
-          return null;
-        }
-        const text = String(value).trim();
-        return text.length > 0 ? text : null;
-      };
-
-      const items = Array.isArray(props.items) ? (props.items as Array<Record<string, A2UIValueType>>) : [];
-      const dos = readList(props.dos ?? props.do);
-      const donts = readList(props.donts ?? props.dont);
-
-      for (const item of items) {
-        const doText = readItemText(item.do ?? item.ok ?? item.good ?? item.text);
-        if (doText) {
-          dos.push(doText);
-        }
-        const dontText = readItemText(item.dont ?? item.bad ?? item.no);
-        if (dontText) {
-          donts.push(dontText);
-        }
-      }
-
-      const buildList = (entries: string[], kind: 'do' | 'dont') => {
-        if (entries.length === 0) {
-          return h('div', { class: 'a2ui-dodont-empty' }, '—');
-        }
-        return h(
-          'ul',
-          { class: 'a2ui-dodont-list' },
-          entries.map((entry) =>
-            h('li', { class: 'a2ui-dodont-item' }, [
-              h(
-                'span',
-                {
-                  class: [
-                    'a2ui-dodont-bullet',
-                    kind === 'do' ? 'a2ui-dodont-bullet-do' : 'a2ui-dodont-bullet-dont'
-                  ]
-                },
-                kind === 'do' ? '✓' : '×'
-              ),
-              h('span', { class: 'a2ui-dodont-text' }, entry)
-            ])
-          )
-        );
-      };
-
-      return h('div', { class: 'a2ui-dodont' }, [
-        title ? h('div', { class: 'a2ui-dodont-title' }, String(title)) : null,
-        h('div', { class: 'a2ui-dodont-columns' }, [
-          h('div', { class: 'a2ui-dodont-col a2ui-dodont-col-do' }, [
-            h('div', { class: 'a2ui-dodont-heading' }, String(doTitle)),
-            buildList(dos, 'do')
-          ]),
-          h('div', { class: 'a2ui-dodont-col a2ui-dodont-col-dont' }, [
-            h('div', { class: 'a2ui-dodont-heading' }, String(dontTitle)),
-            buildList(donts, 'dont')
-          ])
-        ])
-      ]);
-    }
-  });
-
-  Catalog.register({
-    type: 'recommendgrid',
-    componentBuilder: (props, context) => {
-      const childIds = context.renderChildren ? asChildIds(props.children) : [];
-      if (childIds.length > 0 && context.renderChildren) {
-        return h('div', { class: 'a2ui-recommend-grid' }, context.renderChildren(childIds));
-      }
-
-      const items = Array.isArray(props.items) ? (props.items as Array<Record<string, A2UIValueType>>) : [];
-      const nodes = items.map((item) => {
-        const name = String(item.name ?? item.title ?? '');
-        const description = String(item.description ?? item.desc ?? '');
-        const src = item.src ?? item.image ?? item.url;
-        const hasImage = typeof src === 'string' && src.length > 0;
-        const gradient = pickGradient(name || description || 'item');
-        const label = name || description || '选项';
-        const onClick = () => {
-          if (!context.onEvent) {
-            return;
-          }
-          const payload: Record<string, A2UIValueType> = {
-            label,
-            component: 'recommendgrid'
-          };
-          if (typeof item.id === 'string') {
-            payload.itemId = item.id;
-          }
-          context.onEvent('a2ui.click', payload);
-        };
-
-        return h('div', { class: 'a2ui-recommend-item', onClick }, [
-          hasImage
-            ? h('img', { class: 'a2ui-recommend-image', src: String(src), alt: name })
-            : h('div', { class: 'a2ui-recommend-image', style: { background: gradient } }),
-          h('div', { class: 'a2ui-recommend-name' }, name),
-          description ? h('div', { class: 'a2ui-recommend-desc' }, description) : null
-        ]);
-      });
-
-      return h('div', { class: 'a2ui-recommend-grid' }, nodes);
-    }
-  });
-
-  Catalog.register({
-    type: 'grid-item',
-    componentBuilder: (props, context) => {
-      const childIds = context.renderChildren ? asChildIds(props.children) : [];
-      if (childIds.length > 0 && context.renderChildren) {
-        const label = String(props.name ?? props.title ?? props.text ?? '选项');
-        const onClick = () => {
-          if (!context.onEvent) {
-            return;
-          }
-          const payload: Record<string, A2UIValueType> = {
-            label,
-            component: 'grid-item'
-          };
-          if (typeof props.sourceComponentId === 'string') {
-            payload.sourceComponentId = props.sourceComponentId;
-          }
-          context.onEvent('a2ui.click', payload);
-        };
-        return h('div', { class: 'a2ui-recommend-item', onClick }, context.renderChildren(childIds));
-      }
-
-      const name = String(props.name ?? props.title ?? props.text ?? '');
-      const description = String(props.description ?? props.desc ?? '');
-      const src = props.src ?? props.image ?? props.url;
-      const hasImage = typeof src === 'string' && src.length > 0;
-      const gradient = pickGradient(name || description || 'item');
-      const label = name || description || '选项';
-      const onClick = () => {
-        if (!context.onEvent) {
-          return;
-        }
-        const payload: Record<string, A2UIValueType> = {
-          label,
-          component: 'grid-item'
-        };
-        if (typeof props.sourceComponentId === 'string') {
-          payload.sourceComponentId = props.sourceComponentId;
-        }
-        context.onEvent('a2ui.click', payload);
-      };
-
-      return h('div', { class: 'a2ui-recommend-item', onClick }, [
-        hasImage
-          ? h('img', { class: 'a2ui-recommend-image', src: String(src), alt: name })
-          : h('div', { class: 'a2ui-recommend-image', style: { background: gradient } }),
-        h('div', { class: 'a2ui-recommend-name' }, name),
-        description ? h('div', { class: 'a2ui-recommend-desc' }, description) : null
-      ]);
-    }
+    componentBuilder: (props) =>
+      h('div', { class: 'a2ui-metadata', ...buildDataAttrs(props, Object.keys(props)), ...buildStyleAttrs(props) })
   });
 
   const ChoiceGroup = defineComponent({
@@ -645,23 +914,66 @@ export function registerDefaultComponents(): void {
       },
       items: {
         type: Array as () => Array<Record<string, A2UIValueType>>,
-        required: true
+        required: false
+      },
+      options: {
+        type: Array as () => A2UIValueType[],
+        required: false
       },
       selected: {
+        type: [String, Array] as () => string | string[],
+        required: false
+      },
+      multiple: {
+        type: Boolean,
+        required: false
+      },
+      submitText: {
         type: String,
         required: false
       },
       onChange: {
         type: Function as () => ((value: string) => void),
         required: false
+      },
+      onSubmit: {
+        type: Function as () => ((value: string | string[]) => void),
+        required: false
       }
     },
     setup(props) {
-      const current = ref(props.selected ?? '');
+      const isMultiple = Boolean(props.multiple);
+      const initialSelected = props.selected;
+      const current = ref<string | string[]>(
+        isMultiple
+          ? Array.isArray(initialSelected)
+            ? initialSelected.map((item) => String(item))
+            : typeof initialSelected === 'string' && initialSelected.trim().length > 0
+              ? [initialSelected]
+              : []
+          : typeof initialSelected === 'string'
+            ? initialSelected
+            : ''
+      );
       const update = (value: string) => {
-        current.value = value;
+        if (isMultiple) {
+          const next = new Set(Array.isArray(current.value) ? current.value : []);
+          if (next.has(value)) {
+            next.delete(value);
+          } else {
+            next.add(value);
+          }
+          current.value = Array.from(next);
+        } else {
+          current.value = value;
+        }
         if (props.onChange) {
           props.onChange(value);
+        }
+      };
+      const submit = () => {
+        if (props.onSubmit) {
+          props.onSubmit(current.value);
         }
       };
       return () =>
@@ -670,10 +982,12 @@ export function registerDefaultComponents(): void {
           h(
             'div',
             { class: 'a2ui-choice-list' },
-            props.items.map((item) => {
-              const label = String(item.label ?? item.title ?? item.text ?? '');
+            (props.items ?? []).map((item) => {
+              const label = String(item.label ?? item.title ?? item.text ?? item.name ?? item.value ?? '');
               const value = String(item.value ?? label);
-              const isSelected = current.value === value;
+              const isSelected = isMultiple
+                ? Array.isArray(current.value) && current.value.includes(value)
+                : current.value === value;
               return h(
                 'button',
                 {
@@ -689,6 +1003,15 @@ export function registerDefaultComponents(): void {
                 ]
               );
             })
+          ),
+          h(
+            'div',
+            { class: 'a2ui-choice-actions' },
+            h(
+              'button',
+              { class: 'a2ui-button', type: 'button', onClick: submit },
+              String(props.submitText ?? '提交')
+            )
           )
         ]);
     }
@@ -697,11 +1020,36 @@ export function registerDefaultComponents(): void {
   Catalog.register({
     type: 'choicegroup',
     componentBuilder: (props, context) => {
-      const items = Array.isArray(props.items) ? (props.items as Array<Record<string, A2UIValueType>>) : [];
-      const onChange = typeof props.onPress === 'string'
-        ? (value: string) => {
+      const items = Array.isArray(props.items)
+        ? (props.items as Array<Record<string, A2UIValueType>>)
+        : Array.isArray(props.options)
+          ? (props.options as A2UIValueType[])
+            .map((option) => {
+              if (typeof option === 'string' || typeof option === 'number') {
+                const label = String(option);
+                return { label, value: label };
+              }
+              if (option && typeof option === 'object' && !Array.isArray(option)) {
+                return option as Record<string, A2UIValueType>;
+              }
+              return null;
+            })
+            .filter((item): item is Record<string, A2UIValueType> => !!item)
+          : [];
+      const onSubmit = typeof props.onPress === 'string'
+        ? (value: string | string[]) => {
             if (context.onEvent) {
-              context.onEvent(props.onPress as string, value);
+              const selection = Array.isArray(value) ? value : [value];
+              const labels = selection
+                .map((item) => String(item))
+                .filter((item) => item.length > 0);
+              context.onEvent(props.onPress as string, {
+                component: 'choicegroup',
+                title: props.title ?? '',
+                multiple: Boolean(props.multiple),
+                selected: value,
+                labels
+              });
             }
           }
         : undefined;
@@ -709,8 +1057,12 @@ export function registerDefaultComponents(): void {
       return h(ChoiceGroup, {
         title: typeof props.title === 'string' ? props.title : undefined,
         items,
-        selected: typeof props.selected === 'string' ? props.selected : undefined,
-        onChange
+        options: props.options,
+        selected: props.selected as string | string[] | undefined,
+        multiple: Boolean(props.multiple),
+        submitText: typeof props.submitText === 'string' ? props.submitText : undefined,
+        onSubmit,
+        ...buildStyleAttrs(props)
       });
     }
   });

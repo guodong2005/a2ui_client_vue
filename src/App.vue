@@ -832,6 +832,29 @@ const handleComponentEvent = (_eventId: string, payload?: A2UIValueType): void =
       rendererKey.value += 1;
     }
   }
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const record = payload as Record<string, A2UIValueType>;
+    if (record.component === 'choicegroup') {
+      if (panel.value !== 'debug') {
+        return;
+      }
+      const title = typeof record.title === 'string' ? record.title : '';
+      const labels = Array.isArray(record.labels)
+        ? record.labels.map((item) => String(item)).filter((item) => item.length > 0)
+        : typeof record.selected === 'string'
+          ? [record.selected]
+          : Array.isArray(record.selected)
+            ? record.selected.map((item) => String(item)).filter((item) => item.length > 0)
+            : [];
+      const selectionText = labels.length > 0 ? labels.join('、') : '（未选择）';
+      const prompt = title
+        ? `用户在${title}中选择了：${selectionText}`
+        : `用户选择了：${selectionText}`;
+      const nextPath = `${currentPath.value}/${title || 'choice'}/${selectionText}`;
+      void sendOnlinePrompt(prompt, { createChild: true, path: nextPath });
+      return;
+    }
+  }
   const componentType = resolveClickComponent(payload);
   if (componentType !== 'button' && componentType !== 'recommendgrid' && componentType !== 'grid-item') {
     return;
