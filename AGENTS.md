@@ -175,6 +175,7 @@ static register(item: CatalogItem): void { }
 - Validation: Use `A2UISchemaValidator`
 - LLM: HTTP and RCP transport support
 - Streaming: Real-time UI updates for LLM responses
+- Component children rule: every component must accept `children` when present; if `children` is empty, render from props instead. Children always override props content.
 
 ## Skills
 A skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name, description, and file path so you can open the source for full instructions when using a specific skill.

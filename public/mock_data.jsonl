@@ -1,26 +1,13 @@
-{"id":"shot8-root","type":"column","children":["shot8-title","shot8-subtitle","shot8-list","shot8-actions"],"surfaceId":0}
-{"id":"shot8-title","type":"title","props":{"text":"海南游玩详细装备清单"},"surfaceId":0}
-{"id":"shot8-subtitle","type":"subtitle","props":{"text":"基础装备+水上装备+随身物品+其他推荐"},"surfaceId":0}
-{"id":"shot8-list","type":"list","children":["shot8-item1","shot8-item2","shot8-item3","shot8-item4","shot8-item5","shot8-item6","shot8-item7","shot8-item8"],"surfaceId":0}
-{"id":"shot8-item1","type":"checkbox","props":{"text":"高倍防晒霜（SPF50+）"},"surfaceId":0}
-{"id":"shot8-item2","type":"checkbox","props":{"text":"遮阳帽"},"surfaceId":0}
-{"id":"shot8-item3","type":"checkbox","props":{"text":"冰袖防晒衣"},"surfaceId":0}
-{"id":"shot8-item4","type":"checkbox","props":{"text":"浮潜面镜/呼吸管"},"surfaceId":0}
-{"id":"shot8-item5","type":"checkbox","props":{"text":"防水手机袋"},"surfaceId":0}
-{"id":"shot8-item6","type":"checkbox","props":{"text":"沙滩鞋"},"surfaceId":0}
-{"id":"shot8-item7","type":"checkbox","props":{"text":"折叠晴雨两用伞"},"surfaceId":0}
-{"id":"shot8-item8","type":"checkbox","props":{"text":"驱蚊水（含避蚊胺）、便携雨披、防晒唇膏、防雾眼镜布（潜水用）、沙滩巾"},"surfaceId":0}
-{"id":"shot8-actions","type":"row","children":["shot8-btn1","shot8-btn2"],"surfaceId":0}
-{"id":"shot8-btn1","type":"button","props":{"text":"编辑我的装备清单","variant":"primary"},"surfaceId":0}
-{"id":"shot8-btn2","type":"button","props":{"text":"下载清单","variant":"secondary"},"surfaceId":0}
-{"id":"dup-root","type":"column","children":["dup-title","dup-card","dup-actions"],"surfaceId":0}
-{"id":"dup-title","type":"title","props":{"text":"重复ID复现"},"surfaceId":0}
-{"id":"dup-card","type":"maincard","props":{"title":"重复节点"},"children":["dup-item1","dup-item2","dup-item3"],"surfaceId":0}
-{"id":"dup-item1","type":"maincard-item","props":{"title":"item1","content":"第一次"},"surfaceId":0}
-{"id":"dup-item2","type":"maincard-item","props":{"title":"item2","content":"第一次"},"surfaceId":0}
-{"id":"dup-item2","type":"maincard-item","props":{"title":"item2","content":"第二次(重复)"},"surfaceId":0}
-{"id":"dup-item3","type":"maincard-item","props":{"title":"item3","content":"正常"},"surfaceId":0}
-{"id":"dup-actions","type":"row","children":["dup-btn1","dup-btn2"],"surfaceId":0}
-{"id":"dup-btn1","type":"button","props":{"text":"按钮A","variant":"primary"},"surfaceId":0}
-{"id":"dup-btn1","type":"button","props":{"text":"按钮A(重复)","variant":"primary"},"surfaceId":0}
-{"id":"dup-btn2","type":"button","props":{"text":"按钮B","variant":"secondary"},"surfaceId":0}
+{"id":"root","type":"column","props":{"class":"min-h-screen w-full bg-gradient-to-br from-purple-50 to-pink-100 p-6 gap-6 items-center justify-center"},"children":["title","subtitle","main-card","actions"],"surfaceId":0}
+{"id":"title","type":"title","props":{"text":"Colorful Canvas","class":"text-center text-4xl font-bold bg-gradient-to-r from-violet-600 to-pink-500 bg-clip-text text-transparent"},"surfaceId":0}
+{"id":"subtitle","type":"subtitle","props":{"text":"A vibrant splash of creativity awaits.","class":"text-center text-slate-600"},"surfaceId":0}
+{"id":"main-card","type":"card","props":{"class":"bg-white rounded-2xl shadow-xl p-8 gap-6 items-center max-w-md w-full"},"children":["card-title","color-palette","inspiration-text"],"surfaceId":0}
+{"id":"card-title","type":"title","props":{"text":"Today's Palette","class":"text-left text-2xl font-semibold text-slate-800"},"surfaceId":0}
+{"id":"color-palette","type":"row","props":{"class":"gap-3 justify-center items-center flex-wrap"},"children":["color1","color2","color3","color4"],"surfaceId":0}
+{"id":"color1","type":"container","props":{"class":"w-16 h-16 rounded-full bg-gradient-to-tr from-cyan-400 to-blue-500"},"surfaceId":0}
+{"id":"color2","type":"container","props":{"class":"w-16 h-16 rounded-full bg-gradient-to-tr from-emerald-400 to-green-500"},"surfaceId":0}
+{"id":"color3","type":"container","props":{"class":"w-16 h-16 rounded-full bg-gradient-to-tr from-amber-400 to-orange-500"},"surfaceId":0}
+{"id":"color4","type":"container","props":{"class":"w-16 h-16 rounded-full bg-gradient-to-tr from-rose-400 to-pink-500"},"surfaceId":0}
+{"id":"inspiration-text","type":"text","props":{"text":"Mix and match these hues to spark your next project.","class":"text-center text-slate-600 mt-2"},"surfaceId":0}
+{"id":"actions","type":"column","props":{"class":"gap-4 items-stretch w-full max-w-md"},"children":["btn-primary","btn-secondary"],"surfaceId":0}
+{"id":"btn-primary","type":"button","props":{"text":"Generate New Palette","variant":"primary","class":"w-full bg-gradient-to-r from-purple-600 to-pink-500 text-white font-medium"},"surfaceId":0}

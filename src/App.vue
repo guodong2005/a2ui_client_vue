@@ -14,8 +14,9 @@ const surfaceCounter = ref(rootSurfaceId + 1);
 const rootPath = '/root';
 const currentPath = ref(rootPath);
 const gapSeconds = ref(0.1);
-const panel = ref<'mock' | 'components' | 'shots' | 'debug'>('debug');
+const panel = ref<'mock' | 'components' | 'debug'>('debug');
 const mockFile = ref('/mock_data.jsonl');
+const mockJsonl = ref('');
 const streamStatus = ref<'idle' | 'streaming' | 'complete' | 'error'>('idle');
 const debugEndpoint = ref('http://localhost:8000/chat');
 const debugToken = ref('');
@@ -308,6 +309,19 @@ const startStream = () => {
       }
     }
   });
+};
+
+const loadMockJsonl = async (): Promise<void> => {
+  try {
+    const response = await fetch(mockFile.value);
+    if (!response.ok) {
+      throw new Error(`Failed to load ${mockFile.value}: ${response.status}`);
+    }
+    mockJsonl.value = await response.text();
+  } catch (error) {
+    console.error(error);
+    mockJsonl.value = '';
+  }
 };
 
 const sendOnlinePrompt = async (
@@ -883,6 +897,7 @@ onMounted(() => {
   registerDefaultComponents();
   if (panel.value === 'mock') {
     startStream();
+    loadMockJsonl();
   } else if (panel.value === 'debug') {
     onlinePrompt.value = '';
     resetSurfaceRuntime(currentSurfaceId.value);
@@ -892,6 +907,7 @@ onMounted(() => {
 watch(panel, (nextPanel) => {
   if (nextPanel === 'mock') {
     startStream();
+    loadMockJsonl();
     return;
   }
   streamToken.value += 1;
@@ -903,8 +919,11 @@ watch(panel, (nextPanel) => {
     onlinePrompt.value = '';
     resetSurfaceRuntime(currentSurfaceId.value);
   }
-  if (nextPanel === 'shots') {
-    showDemo();
+});
+
+watch(mockFile, () => {
+  if (panel.value === 'mock') {
+    loadMockJsonl();
   }
 });
 </script>
@@ -938,13 +957,6 @@ watch(panel, (nextPanel) => {
           </button>
           <button
             class="a2ui-tab"
-            :class="{ 'a2ui-tab-active': panel === 'shots' }"
-            @click="panel = 'shots'"
-          >
-            Shots
-          </button>
-          <button
-            class="a2ui-tab"
             :class="{ 'a2ui-tab-active': panel === 'debug' }"
             @click="panel = 'debug'"
           >
@@ -973,18 +985,16 @@ watch(panel, (nextPanel) => {
           <div class="a2ui-status" :data-status="streamStatus">
             Status: {{ streamStatus }}
           </div>
+          <div class="a2ui-field">
+            <label class="a2ui-label">Mock JSONL</label>
+            <textarea class="a2ui-console-body a2ui-console-textarea" :value="mockJsonl" readonly></textarea>
+          </div>
         </div>
 
         <div v-else-if="panel === 'components'" class="a2ui-panel a2ui-column">
           <p class="a2ui-text">Demo page renders all components in a mobile-style layout.</p>
           <button class="a2ui-button" @click="showDemo">Refresh Demo</button>
           <p class="a2ui-metadata">Switch back to Local Mock to replay JSONL streams.</p>
-        </div>
-
-        <div v-else-if="panel === 'shots'" class="a2ui-panel a2ui-column">
-          <p class="a2ui-text">Shots preview (shot1).</p>
-          <button class="a2ui-button" @click="showDemo">Refresh Shot</button>
-          <p class="a2ui-metadata">Use this for composing prompt-ready shots.</p>
         </div>
 
         <div v-else class="a2ui-panel a2ui-column">
